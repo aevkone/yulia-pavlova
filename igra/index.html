@@ -31,6 +31,11 @@
         <span><b>Первый круг — разогрев</b><small>У каждой первая карточка из лёгкой колоды</small></span>
         <input type="checkbox" id="opt-warmup" checked><i class="switch" aria-hidden="true"></i>
       </label>
+      <label class="consent" id="consent-row">
+        <input type="checkbox" id="opt-consent">
+        <i class="box" aria-hidden="true"></i>
+        <span>Все участницы согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена и ответы хранятся только на этом телефоне.</span>
+      </label>
       <div class="setup-actions">
         <button id="btn-start" class="pill accent wide" disabled>Начать игру</button>
       </div>
@@ -89,7 +94,8 @@
     </header>
     <div id="summary" class="summary"></div>
     <div class="summary-actions">
-      <button id="btn-copy" class="pill accent wide">Скопировать итоги</button>
+      <button id="btn-send" class="pill accent wide">Отправить итоги Юле в Telegram</button>
+      <button id="btn-copy" class="pill ghost wide">Скопировать итоги</button>
       <button id="btn-new" class="pill ghost wide">Новая игра</button>
     </div>
   </section>

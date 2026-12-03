@@ -206,13 +206,16 @@
       };
       ol.appendChild(li);
     });
-    $('#btn-start').disabled = S.players.length < 1;
+    $('#btn-start').disabled = S.players.length < 1 || (!S.started && !S.consent);
+    $('#opt-consent').checked = !!S.consent;
+    $('#consent-row').hidden = S.started;
     $('#btn-start').textContent = S.started ? 'Вернуться к игре' : 'Начать игру';
     $('#opt-warmup').checked = !!S.warmup;
     $('#opt-warmup-row').hidden = S.started;
     syncBack();
   }
   $('#opt-warmup').onchange = (e) => { S.warmup = e.target.checked; save(); };
+  $('#opt-consent').onchange = (e) => { S.consent = e.target.checked; S.consentAt = S.consent ? Date.now() : 0; save(); renderPlayers(); };
   $('#add-form').onsubmit = (e) => {
     e.preventDefault();
     const inp = $('#add-name');
@@ -231,6 +234,7 @@
   };
   $('#btn-start').onclick = () => {
     if (!S.players.length) return;
+    if (!S.started && !S.consent) { toast('Отметь согласие на обработку данных'); return; }
     if (!S.started) { S.started = true; S.startedAt = Date.now(); }
     save();
     sfx.tap();
@@ -590,6 +594,21 @@
   $('#btn-copy').onclick = () => {
     if (!S.history.length) { toast('Пока нечего копировать'); return; }
     copyText(summaryText(S.players, S.history, S.startedAt));
+  };
+  // Отправка итогов Юле: открывается её чат в Telegram с готовым текстом, отправляет сам человек
+  const YULIA_TG = 'YUA1325';
+  $('#btn-send').onclick = async () => {
+    if (!S.history.length) { toast('Пока нечего отправлять'); return; }
+    let text = summaryText(S.players, S.history, S.startedAt);
+    await copy(text);
+    if (text.length > 3000) text = text.slice(0, 3000) + '\n…(полные итоги скопированы, вставь их в чат)';
+    const url = 'https://t.me/' + YULIA_TG + '?text=' + encodeURIComponent(text);
+    haptic('ok'); sfx.done();
+    try {
+      if (inTg && tg.openTelegramLink) tg.openTelegramLink(url);
+      else window.open(url, '_blank', 'noopener');
+    } catch (e) { location.href = url; }
+    toast('Итоги скопированы и открыт чат с Юлей');
   };
   $('#btn-back').onclick = () => openGame();
   $('#btn-new').onclick = () => newGame();
