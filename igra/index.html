@@ -8,7 +8,7 @@
 <title>Игра-знакомство · Юлия Павлова</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div id="app">
@@ -75,6 +75,37 @@
           <li>В конце выбери, как Юля разберёт твои ответы.</li>
         </ol>
       </details>
+    </div>
+  </section>
+
+  <!-- Правила перед стартом -->
+  <section class="screen" id="s-rules" hidden>
+    <header class="top">
+      <button id="btn-rules-back" class="icon-btn" aria-label="Назад">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="top-title">Перед началом</span>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </header>
+    <div class="setup">
+      <p class="label">Правила игры</p>
+      <h1>Здесь безопасно</h1>
+      <ul class="rules-list" id="rules-list-solo">
+        <li><b>Ты делаешь это для себя.</b> Здесь нет правильных и неправильных ответов.</li>
+        <li><b>Будь максимально откровенной и честной.</b> Говори то, что чувствуешь в моменте, – так становится видно, что на самом деле мешает.</li>
+        <li><b>На каждую карточку – 1 минута.</b> Отвечай сразу, не обдумывай и не затягивай.</li>
+        <li><b>Отвечай развёрнуто.</b> Чем подробнее ответ, тем точнее разбор.</li>
+        <li><b>Твои ответы увидит только Юля.</b></li>
+      </ul>
+      <ul class="rules-list" id="rules-list-yulia" hidden>
+        <li><b>Всё, что здесь звучит, остаётся между нами.</b></li>
+        <li><b>Ты делаешь это для себя.</b> Здесь нет правильных и неправильных ответов.</li>
+        <li><b>Будь максимально откровенной и честной.</b> Говори то, что чувствуешь в моменте.</li>
+        <li><b>На один вопрос – 1 минута.</b> Отвечай сразу и не затягивай.</li>
+      </ul>
+      <div class="setup-actions">
+        <button id="btn-rules-go" class="pill accent wide">Понятно, начинаем</button>
+      </div>
     </div>
   </section>
 
@@ -181,6 +212,7 @@
           <span class="chip" id="card-theme"></span>
           <span class="card-who" id="card-who"></span>
         </div>
+        <p class="card-timer" id="card-timer" hidden><i aria-hidden="true"></i><span id="timer-num">1:00</span></p>
         <p class="phrase" id="card-phrase"></p>
         <p class="card-hint" id="card-hint">Продолжи фразу вслух и расскажи, почему она тебе выпала.</p>
         <textarea id="card-note" rows="3" maxlength="1000" placeholder="Ответ – по желанию" aria-label="Ответ"></textarea>
@@ -197,6 +229,7 @@
           <button class="pill ghost" id="btn-swap">Другая</button>
           <button class="pill accent" id="btn-done">Дальше</button>
         </div>
+        <p class="done-hint" id="done-hint" hidden>Чтобы идти дальше, ответь текстом или голосом</p>
       </div>
     </div>
   </div>
@@ -216,7 +249,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="cards.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="cards.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

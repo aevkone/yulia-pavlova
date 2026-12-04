@@ -310,11 +310,22 @@
   $('#btn-start').onclick = () => {
     if (!S.players.length) return;
     if (!S.started && !S.consent) { toast('Отметь согласие на обработку данных'); return; }
-    if (!S.started) { S.started = true; S.startedAt = Date.now(); }
-    save();
     sfx.tap();
+    if (!S.started) { openRules(); return; }
     openGame();
   };
+  // Правила перед стартом (каждая новая игра)
+  function openRules() {
+    $('#rules-list-solo').hidden = !solo();
+    $('#rules-list-yulia').hidden = solo();
+    show('s-rules');
+  }
+  $('#btn-rules-go').onclick = () => {
+    if (!S.started) { S.started = true; S.startedAt = Date.now(); }
+    save(); sfx.tap(); haptic('select');
+    openGame();
+  };
+  $('#btn-rules-back').onclick = () => { show('s-setup'); renderPlayers(); };
   $('#btn-mode').onclick = () => { show('s-mode'); };
 
   // ---------- Поле ----------
@@ -524,6 +535,7 @@
       await vdb.put(id, { blob, type, dur });
       if (S.pending.voice) vdb.del(S.pending.voice.id).catch(() => {});
       S.pending.voice = { id, dur: Math.round(dur), type };
+      updateDone();
       save();
       haptic('ok');
     } catch (e) { toast('Не получилось сохранить голосовое'); }
@@ -544,6 +556,7 @@
     $('#btn-rec').hidden = !canRecord;
     $('#rec-label').textContent = recording ? 'Стоп · 0:00' : (pd && pd.voice ? 'Перезаписать' : 'Записать голосом');
     $('#btn-dict').disabled = recording;
+    updateDone();
     const clip = $('#voice-clip');
     if (!recording && pd && pd.voice) {
       clip.hidden = false;
@@ -575,7 +588,7 @@
       let fin = '', mid = '';
       for (let i = 0; i < ev.results.length; i++) (ev.results[i].isFinal ? (fin += ev.results[i][0].transcript) : (mid += ev.results[i][0].transcript));
       ta.value = (dict.base + fin + mid).slice(0, 1000);
-      if (S.pending) { S.pending.note = ta.value; save(); }
+      if (S.pending) { S.pending.note = ta.value; save(); updateDone(); }
     };
     r.onerror = (ev) => { if (ev.error === 'not-allowed') toast('Нет доступа к микрофону'); stopDict(); };
     r.onend = () => { if (dict.on) stopDict(); };
@@ -606,12 +619,42 @@
     $('#card-who').textContent = solo() ? `${Math.min(S.history.length + 1, SOLO_TOTAL)} из ${SOLO_TOTAL}` : (me ? me.name : '');
     $('#card-phrase').textContent = DECKS[pd.theme].cards[pd.idx];
     $('#card-hint').textContent = solo()
-      ? 'Продолжи фразу – первое, что приходит в голову. Напиши или запиши голосом.'
+      ? 'Постарайся ответить максимально развёрнуто: чем подробнее ответ, тем точнее Юля разберёт твою ситуацию. Напиши или запиши голосом.'
       : 'Продолжи фразу вслух и расскажи, почему она тебе выпала. Ответ можно записать голосом или парой слов.';
     $('#card-note').placeholder = solo() ? 'Мой ответ…' : 'Что ответила – коротко, по желанию';
     $('#card-note').value = pd.note || '';
     $('#btn-done').textContent = solo() && S.history.length + 1 >= SOLO_TOTAL ? 'Готово' : 'Дальше';
     renderVoice();
+    updateDone();
+    startTimer();
+  }
+  // «Сама»: «Дальше» – только когда есть ответ (текст, голосовое или идёт запись)
+  const hasAnswer = (pd) => !!(pd && ((pd.note || '').trim() || pd.voice || rec.mr));
+  function updateDone() {
+    const pd = S.pending;
+    const need = solo() && !hasAnswer(pd);
+    $('#btn-done').disabled = need;
+    $('#done-hint').hidden = !need;
+  }
+  // «Сама»: минута на ответ. Время вышло – таймер краснеет, карточка остаётся открытой
+  const ANSWER_SEC = 60;
+  let timerId = 0;
+  function startTimer() {
+    clearInterval(timerId);
+    const el = $('#card-timer');
+    if (!solo() || !S.pending) { el.hidden = true; return; }
+    if (!S.pending.t0) { S.pending.t0 = Date.now(); save(); }
+    el.hidden = false;
+    const tick = () => {
+      if (!S.pending) { clearInterval(timerId); return; }
+      const left = Math.max(0, ANSWER_SEC - Math.floor((Date.now() - S.pending.t0) / 1000));
+      el.classList.toggle('over', left === 0);
+      el.classList.toggle('soon', left > 0 && left <= 10);
+      $('#timer-num').textContent = left ? fmtDur(left) : 'Время вышло – допиши мысль';
+      if (!left) clearInterval(timerId);
+    };
+    tick();
+    timerId = setInterval(tick, 500);
   }
   async function openCard(instant) {
     fillCard();
@@ -627,14 +670,14 @@
   document.addEventListener('keydown', () => { kbd = true; }, true);
   document.addEventListener('pointerdown', () => { kbd = false; }, true);
   function focusCard() { if (!kbd) return; const b = $('#card-note'); b && b.focus({ preventScroll: true }); }
-  $('#card-note').oninput = (e) => { if (S.pending) { S.pending.note = e.target.value; save(); } };
+  $('#card-note').oninput = (e) => { if (S.pending) { S.pending.note = e.target.value; save(); updateDone(); } };
   $('#btn-swap').onclick = async () => {
     const pd = S.pending;
     if (!pd || rec.mr) return;
     if ((pd.note || pd.voice) && !(await confirmAsk('Взять другую карточку? Ответ на эту сотрётся.'))) return;
     if (dict.on) stopDict();
     if (pd.voice) vdb.del(pd.voice.id).catch(() => {});
-    pd.idx = draw(pd.theme); pd.note = ''; pd.voice = null;
+    pd.idx = draw(pd.theme); pd.note = ''; pd.voice = null; pd.t0 = 0;
     save();
     flip.classList.remove('open');
     setTimeout(() => { fillCard(); flip.classList.add('open'); sfx.flip(); }, reduced ? 0 : 320);
@@ -644,6 +687,8 @@
     if (dict.on) stopDict();
     const pd = S.pending;
     if (!pd) return;
+    if (solo() && !hasAnswer(pd)) { toast('Ответь на карточку – текстом или голосом'); updateDone(); return; }
+    clearInterval(timerId);
     const me = S.players.find((x) => x.id === pd.pid);
     S.history.push({
       pid: pd.pid, name: me ? me.name : '', theme: pd.theme,
@@ -908,11 +953,12 @@
   const botReady = () => !!(CP && CID);
   function botAnswersText() {
     const me = S.players[0] || { name: '' };
+    // Первая строка «Имя в игре: …» – отдельно: скрипт разбора её вырезает. Дальше: вопрос строкой, ответ строкой ниже
     const rows = S.history.map((h, i) => {
       const ans = (h.note || '').trim() || (h.voice ? `[голосовое ${fmtDur(h.voice.dur)} – осталось на телефоне]` : 'без ответа');
-      return `${i + 1}. ${titleOf(h.theme)}: «${h.text}» – ${ans}`;
+      return `${i + 1}. ${titleOf(h.theme)}: ${h.text}\nОтвет: ${ans}`;
     });
-    return ((me.name ? `Имя в игре: ${me.name}\n` : '') + rows.join('\n')).slice(0, 3800);
+    return ((me.name ? `Имя в игре: ${me.name}\n\n` : '') + rows.join('\n\n')).slice(0, 3800);
   }
   async function finishSolo() {
     if (!botReady()) { openOffer(); return; }

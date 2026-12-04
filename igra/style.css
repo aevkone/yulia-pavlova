@@ -250,3 +250,12 @@ body[data-mode=solo] .q.on{font-family:var(--mono);font-size:12px;letter-spacing
 .duo .pill{flex:1;padding:0 10px}
 .sent{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;padding:24px}
 .sent h1{font-size:28px}
+.rules-list{list-style:none;display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.rules-list li{background:var(--panel);border-radius:18px;padding:14px 16px;font-size:15px;line-height:1.45;color:var(--gray-d)}
+.rules-list b{color:var(--off);font-weight:500}
+.card-timer{display:flex;align-items:center;gap:8px;margin-top:14px;font-family:var(--mono);font-size:13px;color:#3a3733}
+.card-timer i{width:8px;height:8px;border-radius:50%;background:#8E9C82}
+.card-timer.soon{color:#A9472A}.card-timer.soon i{background:#D9714F}
+.card-timer.over{color:#c0261b;font-family:var(--f);font-weight:500}.card-timer.over i{background:#c0261b;animation:blink 1s ease-in-out infinite}
+.card .phrase{margin-top:12px}
+.done-hint{font-size:12px;color:var(--gray);text-align:center;margin-top:8px}
