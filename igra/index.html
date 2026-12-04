@@ -13,15 +13,39 @@
 <body>
 <div id="app">
 
-  <!-- Экран 1: участницы -->
-  <section class="screen" id="s-setup">
+  <!-- Экран 0: выбор режима -->
+  <section class="screen" id="s-mode" hidden>
     <header class="top">
       <span class="logo"><img src="../favicon.svg" width="30" height="30" alt=""><span>Юлия Павлова<i class="dot"></i></span></span>
     </header>
     <div class="setup">
       <p class="label">Игра-знакомство</p>
-      <h1>Кто сегодня играет?</h1>
-      <p class="muted">Впиши имена в том порядке, в котором будете ходить. Телефон передаётся по кругу.</p>
+      <h1>Как будем играть?</h1>
+      <p class="muted">Карточки с началом фраз про отношения, деньги, работу, семью, тело и уверенность. Отвечаешь быстро – и становится видно, что на самом деле волнует.</p>
+      <div class="modes">
+        <button class="mode-card" data-mode="solo">
+          <b>Пройти самой</b>
+          <span>7 карточек, ответы текстом или голосом. В конце можно отправить их Юле на разбор.</span>
+        </button>
+        <button class="mode-card" data-mode="yulia">
+          <b>Играем с Юлей</b>
+          <span>Встреча или эфир: один телефон по кругу, после игры у Юли отчёт по каждой.</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Экран 1: участницы -->
+  <section class="screen" id="s-setup" hidden>
+    <header class="top">
+      <span class="logo"><img src="../favicon.svg" width="30" height="30" alt=""><span>Юлия Павлова<i class="dot"></i></span></span>
+      <span class="top-title"></span>
+      <button id="btn-mode" class="link-btn">Другой режим</button>
+    </header>
+    <div class="setup">
+      <p class="label" id="setup-label">Игра-знакомство</p>
+      <h1 id="setup-h">Кто сегодня играет?</h1>
+      <p class="muted" id="setup-sub">Впиши имена в том порядке, в котором будете ходить. Телефон передаётся по кругу.</p>
       <form id="add-form" class="add" autocomplete="off">
         <input id="add-name" maxlength="20" placeholder="Имя участницы" enterkeyhint="done">
         <button class="pill accent" type="submit" aria-label="Добавить">+</button>
@@ -34,19 +58,25 @@
       <label class="consent" id="consent-row">
         <input type="checkbox" id="opt-consent">
         <i class="box" aria-hidden="true"></i>
-        <span>Все участницы согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена и ответы хранятся только на этом телефоне.</span>
+        <span id="consent-text">Все участницы согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена и ответы хранятся только на этом телефоне.</span>
       </label>
       <div class="setup-actions">
         <button id="btn-start" class="pill accent wide" disabled>Начать игру</button>
       </div>
       <details class="rules">
         <summary>Как играть</summary>
-        <ol>
-          <li>Бросай кубик, фишка пройдёт по полю. Первый круг — лёгкие вопросы для разогрева.</li>
-          <li>Цвет и значок клетки — тема. Откроется карточка с началом фразы.</li>
+        <ol id="rules-yulia">
+          <li>Бросай кубик, фишка пройдёт по полю. Первый круг – лёгкие вопросы для разогрева.</li>
+          <li>Цвет и значок клетки – тема. Откроется карточка с началом фразы.</li>
           <li>Продолжи фразу вслух и расскажи, почему, как тебе кажется, она выпала именно тебе.</li>
-          <li>Отметь, насколько фраза про тебя: «Точно нет», «И да, и нет» или «Точно да».</li>
-          <li>Передай телефон следующей. В конце Юля увидит итоги.</li>
+          <li>Если хочется, запиши ответ голосом или парой слов – это останется у Юли в отчёте.</li>
+          <li>Передай телефон следующей. В конце Юля увидит отчёт по каждой.</li>
+        </ol>
+        <ol id="rules-solo" hidden>
+          <li>Бросай кубик. Первая карточка – лёгкая, для разогрева.</li>
+          <li>Дальше каждая тема выпадает по одному разу: всего 7 карточек.</li>
+          <li>Продолжи фразу – первое, что приходит в голову. Напиши или запиши голосом.</li>
+          <li>В конце выбери, как Юля разберёт твои ответы.</li>
         </ol>
       </details>
     </div>
@@ -89,14 +119,51 @@
       <button id="btn-back" class="icon-btn" aria-label="Назад к полю">
         <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <span class="top-title">Итоги игры</span>
+      <span class="top-title">Отчёт для Юли</span>
       <span class="icon-btn" aria-hidden="true"></span>
     </header>
     <div id="summary" class="summary"></div>
     <div class="summary-actions">
-      <button id="btn-send" class="pill accent wide">Отправить итоги Юле в Telegram</button>
-      <button id="btn-copy" class="pill ghost wide">Скопировать итоги</button>
-      <button id="btn-new" class="pill ghost wide">Новая игра</button>
+      <button id="btn-send" class="pill accent wide">Отправить отчёт Юле в Telegram</button>
+      <div class="duo">
+        <button id="btn-voices" class="pill ghost small" hidden>Голосовые</button>
+        <button id="btn-copy" class="pill ghost small">Скопировать</button>
+        <button id="btn-new" class="pill ghost small">Новая игра</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Экран 4: «Сама» – финал и предложения -->
+  <section class="screen" id="s-offer" hidden>
+    <header class="top">
+      <span class="logo"><img src="../favicon.svg" width="30" height="30" alt=""><span>Юлия Павлова<i class="dot"></i></span></span>
+      <span class="top-title"></span>
+      <button class="icon-btn" id="btn-menu2" aria-label="Меню">
+        <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </button>
+    </header>
+    <div class="setup offer">
+      <p class="label">7 из 7 · готово</p>
+      <h1 id="offer-h">Спасибо за честность</h1>
+      <p class="muted" id="offer-focus"></p>
+      <p class="offer-lead">Хочешь понять, что стоит за твоими ответами? Выбери, как Юля их разберёт:</p>
+      <div class="offer-card" data-offer="express">
+        <div class="offer-top"><b>Экспресс-разбор голосом</b><span class="price" hidden></span></div>
+        <p>Юля прочитает и послушает твои ответы и пришлёт голосовое: что за ними стоит и с чего начать.</p>
+        <button class="pill accent wide">Хочу экспресс-разбор</button>
+      </div>
+      <div class="offer-card" data-offer="consult">
+        <div class="offer-top"><b>Консультация с разбором по фото</b><span class="price" hidden></span></div>
+        <p>Личная встреча: разбираете ответы игры и твоё фото, находите, что мешает, и что с этим делать.</p>
+        <button class="pill ghost wide">Хочу консультацию</button>
+        <small>После открытия чата приложи своё фото.</small>
+      </div>
+      <p class="offer-note">Откроется чат с Юлей в Telegram, ответы уже будут в сообщении. Оплата и время – прямо в переписке.</p>
+      <div class="offer-more">
+        <button id="offer-voices" class="pill ghost wide" hidden>Переслать Юле мои голосовые</button>
+        <button id="offer-copy" class="pill ghost wide">Скопировать ответы</button>
+        <button id="offer-again" class="link-btn">Пройти заново</button>
+      </div>
     </div>
   </section>
 
@@ -110,16 +177,20 @@
           <span class="card-who" id="card-who"></span>
         </div>
         <p class="phrase" id="card-phrase"></p>
-        <p class="card-hint">Продолжи фразу вслух и расскажи, почему она тебе выпала.</p>
-        <div class="scale" id="scale" role="radiogroup" aria-label="Насколько это про тебя">
-          <button data-v="no" role="radio">Точно нет</button>
-          <button data-v="mid" role="radio">И да, и нет</button>
-          <button data-v="yes" role="radio">Точно да</button>
+        <p class="card-hint" id="card-hint">Продолжи фразу вслух и расскажи, почему она тебе выпала.</p>
+        <textarea id="card-note" rows="3" maxlength="1000" placeholder="Ответ – по желанию" aria-label="Ответ"></textarea>
+        <div class="voice">
+          <button class="vbtn" id="btn-rec" type="button"><i class="rec-dot" aria-hidden="true"></i><span id="rec-label">Записать голосом</span></button>
+          <button class="vbtn" id="btn-dict" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg><span id="dict-label">Надиктовать</span></button>
         </div>
-        <textarea id="card-note" rows="2" maxlength="300" placeholder="Заметка Юли — по желанию"></textarea>
+        <div class="voice-clip" id="voice-clip" hidden>
+          <audio controls preload="metadata"></audio>
+          <span class="clip-dur" id="clip-dur"></span>
+          <button class="clip-del" id="btn-voice-del" type="button" aria-label="Удалить голосовое">×</button>
+        </div>
         <div class="card-actions">
           <button class="pill ghost" id="btn-swap">Другая</button>
-          <button class="pill accent" id="btn-done" disabled>Дальше</button>
+          <button class="pill accent" id="btn-done">Дальше</button>
         </div>
       </div>
     </div>
@@ -128,9 +199,10 @@
   <!-- Меню -->
   <div id="menu-layer" class="layer sheet-layer" hidden>
     <div class="sheet">
-      <button class="sheet-item" data-act="summary">Итоги игры</button>
-      <button class="sheet-item" data-act="skip">Пропустить ход</button>
-      <button class="sheet-item" data-act="players">Изменить участниц</button>
+      <button class="sheet-item" data-act="summary" data-only="yulia">Отчёт для Юли</button>
+      <button class="sheet-item" data-act="skip" data-only="yulia">Пропустить ход</button>
+      <button class="sheet-item" data-act="players" data-only="yulia">Изменить участниц</button>
+      <button class="sheet-item" data-act="mode">Другой режим</button>
       <button class="sheet-item" data-act="sound" id="menu-sound">Звук: включён</button>
       <button class="sheet-item danger" data-act="new">Начать заново</button>
       <button class="sheet-item muted" data-act="close">Закрыть</button>

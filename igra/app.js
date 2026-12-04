@@ -1,15 +1,23 @@
 (() => {
   'use strict';
-  // v2 · 14.11.2026: сохранение с версией и резервной копией, архив прошлых игр,
-  // первый круг — разогрев, звук, отклик (фишка прыгает, поле вздрагивает), иконки тем,
-  // кнопка «Назад» Telegram, безопасные зоны экрана.
-  const KEY = 'yulia-igra-v1';            // имя ключа оставлено, чтобы не потерять уже начатые игры
-  const BAK = KEY + '.bak';
+  // v3 · 04.12.2026: два режима – «С Юлей» (телефон по кругу) и «Сама» (7 карточек и предложения Юли).
+  // Шкала «да/нет» убрана: ответ текстом и голосовым (запись хранится в IndexedDB на этом телефоне),
+  // итоги – отчёт для Юли: темы, где больше всего сказано, фразы с сильными словами, все ответы.
+  const VERSION = 3;
   const ARCH = 'yulia-igra-archive';
   const SET = 'yulia-igra-settings';
-  const VERSION = 2;
+  const MODE_KEY = { yulia: 'yulia-igra-v1', solo: 'yulia-igra-solo' }; // старый ключ оставлен, чтобы не потерять начатые игры
   const $ = (s) => document.querySelector(s);
   const DECKS = window.DECKS;
+  const YULIA_TG = 'YUA1325';
+
+  // Предложения в режиме «Сама». Цены по правилам завода в контенте не показываем,
+  // пока Валерия не скажет иначе: SHOW_PRICES = true включит их на кнопках.
+  const SHOW_PRICES = false;
+  const OFFERS = {
+    express: { title: 'Экспресс-разбор голосом', price: '2 999 ₽', ask: 'экспресс-разбор голосом' },
+    consult: { title: 'Консультация с разбором по фото', price: '10 000 ₽', ask: 'консультацию с разбором по фото' }
+  };
 
   // Цвета колод — в гамме сайта
   const THEME_COLOR = {
@@ -30,8 +38,13 @@
   };
   const icon = (t) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t]}</svg>`;
   const ORDER = ['otn', 'den', 'real', 'sem', 'telo', 'uver', 'razo'];
+  const SOLO_TOTAL = 7;                      // разогрев + по одной карточке на 6 тем
   const TOKEN_COLORS = ['#F3F1EE', '#F0D59A', '#E9B89A', '#B9C7AE', '#BFB3D6', '#9FC1C9', '#E3A9A0', '#C9C3BA', '#F6E7C8', '#D4E2C6'];
-  const ANSWERS = { no: 'Точно нет', mid: 'И да, и нет', yes: 'Точно да' };
+  const OLD_ANSWERS = { no: 'Точно нет', mid: 'И да, и нет', yes: 'Точно да' };   // только для игр до v3
+  // Сильные слова – подсказка Юле, где может болеть. Не диагноз.
+  const PAIN = ['боюсь', 'страх', 'страш', 'не могу', 'не умею', 'не получается', 'устал', 'обид', 'одино', 'винов', 'вина ', 'стыд',
+    'нельзя', 'должна', 'не хватает', 'тревог', 'злюсь', 'злост', 'ревну', 'контрол', 'терплю', 'терпе', 'не замеча', 'не слыш',
+    'не цен', 'боль', 'плач', 'плак', 'сил нет', 'нет сил', 'никто', 'никогда', 'одна ', 'бросил', 'предал', 'потерял', 'сложно', 'трудно', 'не нужна'];
 
   // Поле: 22 клетки по периметру сетки 6×7, по часовой от левого верхнего угла
   const CELLS = [];
@@ -50,6 +63,28 @@
   const settings = Object.assign({ sound: true }, parseJSON(ls.get(SET)) || {});
   const saveSettings = () => ls.set(SET, JSON.stringify(settings));
   function parseJSON(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+
+  // Голосовые: IndexedDB, ключ – id записи
+  const vdb = (() => {
+    let p;
+    const open = () => p || (p = new Promise((res, rej) => {
+      if (!window.indexedDB) { rej(new Error('no idb')); return; }
+      const r = indexedDB.open('yulia-igra-voice', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('v');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }));
+    const run = (mode, fn) => open().then((db) => new Promise((res, rej) => {
+      const t = db.transaction('v', mode); const req = fn(t.objectStore('v'));
+      t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
+    }));
+    return {
+      put: (k, v) => run('readwrite', (s) => s.put(v, k)),
+      get: (k) => run('readonly', (s) => s.get(k)),
+      del: (k) => run('readwrite', (s) => s.delete(k)),
+      keys: () => run('readonly', (s) => s.getAllKeys())
+    };
+  })();
 
   // ---------- Telegram ----------
   const tg = window.Telegram && window.Telegram.WebApp;
@@ -121,13 +156,16 @@
     };
   })();
 
-  // ---------- Состояние ----------
+  // ---------- Режим и состояние ----------
+  let MODE = null, KEY = null, BAK = null, S = null;
+  const solo = () => MODE === 'solo';
   function fresh() {
-    return { v: VERSION, players: [], pos: {}, turn: 0, decks: {}, history: [], pending: null, started: false, uid: 0, warmup: true, startedAt: null };
+    return { v: VERSION, mode: MODE, players: [], pos: {}, turn: 0, decks: {}, history: [], pending: null, started: false, uid: 0, warmup: true, startedAt: null };
   }
   // Миграции: каждая поднимает сохранение на одну версию. Не удалять старые.
   const MIGRATIONS = {
-    1: (s) => { s.warmup = false; s.startedAt = null; s.v = 2; return s; }   // у старых игр разогрев не включаем
+    1: (s) => { s.warmup = false; s.startedAt = null; s.v = 2; return s; },   // у старых игр разогрев не включаем
+    2: (s) => { if (s.pending) { delete s.pending.answer; s.pending.voice = null; } s.mode = 'yulia'; s.v = 3; return s; }
   };
   function valid(s) {
     return s && typeof s === 'object' && Array.isArray(s.players) && s.pos && typeof s.pos === 'object'
@@ -152,9 +190,17 @@
   function save() {
     const prev = ls.get(KEY);
     if (prev) ls.set(BAK, prev);
-    if (!ls.set(KEY, JSON.stringify(S))) toast('Память телефона переполнена — итоги не сохраняются');
+    if (!ls.set(KEY, JSON.stringify(S))) toast('Память телефона переполнена – ответы не сохраняются');
   }
-  let S = load() || fresh();
+  function useMode(m) {
+    MODE = m === 'solo' ? 'solo' : 'yulia';
+    KEY = MODE_KEY[MODE]; BAK = KEY + '.bak';
+    S = load() || fresh();
+    S.mode = MODE;
+    if (solo()) S.warmup = true;
+    document.body.dataset.mode = MODE;
+    try { const u = new URL(location.href); u.searchParams.set('mode', MODE); history.replaceState(null, '', u); } catch (e) {}
+  }
 
   function draw(theme) {
     let d = S.decks[theme];
@@ -169,8 +215,9 @@
   const current = () => S.players[S.turn % S.players.length];
   const turnsOf = (pid) => S.history.filter((h) => h.pid === pid).length;
   const inWarmup = (p) => S.warmup && p && turnsOf(p.id) === 0;
+  const soloDone = () => solo() && S.history.length >= SOLO_TOTAL;
 
-  // ---------- Экраны (стек: карточка/меню поверх экрана) ----------
+  // ---------- Экраны ----------
   function show(id) {
     for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
     window.scrollTo(0, 0);
@@ -179,7 +226,7 @@
   const visible = (sel) => !$(sel).hidden;
   function syncBack() {
     if (!inTg || !tg.BackButton || !tgv('6.1')) return;
-    const need = visible('#menu-layer') || visible('#s-summary') || (visible('#s-setup') && S.started && S.players.length);
+    const need = visible('#menu-layer') || visible('#s-summary') || (visible('#s-setup') && S && S.started && S.players.length);
     need ? tg.BackButton.show() : tg.BackButton.hide();
   }
   function goBack() {
@@ -188,9 +235,32 @@
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') goBack(); });
 
+  // ---------- Выбор режима ----------
+  $('#s-mode').onclick = (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    sfx.tap(); haptic('select');
+    enter(b.dataset.mode);
+  };
+  function enter(m) {
+    useMode(m);
+    if (S.started && S.players.length) openGame();
+    else { show('s-setup'); renderPlayers(); }
+  }
+
   // ---------- Участницы ----------
   const initial = (name) => (name.trim()[0] || '?').toUpperCase();
   function renderPlayers() {
+    const one = solo();
+    $('#setup-label').textContent = one ? 'Игра-знакомство · сама' : 'Игра-знакомство · с Юлей';
+    $('#setup-h').textContent = one ? 'Как тебя зовут?' : 'Кто сегодня играет?';
+    $('#setup-sub').textContent = one
+      ? 'Семь карточек, по одной на каждую тему. Отвечай текстом или голосом, как удобнее. В конце сможешь отправить ответы Юле на разбор.'
+      : 'Впиши имена в том порядке, в котором будете ходить. Телефон передаётся по кругу.';
+    $('#add-name').placeholder = one ? 'Твоё имя' : 'Имя участницы';
+    $('#consent-text').innerHTML = one
+      ? 'Я согласна на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Ответы хранятся на моём телефоне, Юле уходят, только если я сама их отправлю.'
+      : 'Все участницы согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена, ответы и голосовые хранятся только на этом телефоне.';
     const ol = $('#players');
     ol.innerHTML = '';
     S.players.forEach((p, i) => {
@@ -198,6 +268,7 @@
       li.innerHTML = `<span class="num">${i + 1}</span><span class="token-i" style="background:${p.color}"></span><span class="name"></span><button class="rm" aria-label="Убрать">×</button>`;
       li.querySelector('.token-i').textContent = initial(p.name);
       li.querySelector('.name').textContent = p.name;
+      li.querySelector('.rm').hidden = one && S.started;
       li.querySelector('.rm').onclick = () => {
         S.players.splice(i, 1);
         delete S.pos[p.id];
@@ -206,12 +277,14 @@
       };
       ol.appendChild(li);
     });
+    $('#add-form').hidden = one && S.players.length >= 1;
     $('#btn-start').disabled = S.players.length < 1 || (!S.started && !S.consent);
     $('#opt-consent').checked = !!S.consent;
     $('#consent-row').hidden = S.started;
-    $('#btn-start').textContent = S.started ? 'Вернуться к игре' : 'Начать игру';
+    $('#btn-start').textContent = S.started ? 'Вернуться к игре' : (one ? 'Начать' : 'Начать игру');
     $('#opt-warmup').checked = !!S.warmup;
-    $('#opt-warmup-row').hidden = S.started;
+    $('#opt-warmup-row').hidden = S.started || one;
+    $('#rules-yulia').hidden = one; $('#rules-solo').hidden = !one;
     syncBack();
   }
   $('#opt-warmup').onchange = (e) => { S.warmup = e.target.checked; save(); };
@@ -221,7 +294,7 @@
     const inp = $('#add-name');
     const name = inp.value.trim().replace(/\s+/g, ' ');
     if (!name) return;
-    if (S.players.length >= 10) { toast('Не больше 10 участниц'); return; }
+    if (S.players.length >= (solo() ? 1 : 10)) { toast(solo() ? 'Здесь играешь одна' : 'Не больше 10 участниц'); return; }
     const used = new Set(S.players.map((p) => p.color));
     const color = TOKEN_COLORS.find((c) => !used.has(c)) || TOKEN_COLORS[S.players.length % TOKEN_COLORS.length];
     const id = 'p' + (++S.uid);
@@ -230,7 +303,7 @@
     inp.value = '';
     haptic('select'); sfx.tap();
     save(); renderPlayers();
-    inp.focus();
+    if (!solo()) inp.focus();
   };
   $('#btn-start').onclick = () => {
     if (!S.players.length) return;
@@ -240,6 +313,7 @@
     sfx.tap();
     openGame();
   };
+  $('#btn-mode').onclick = () => { show('s-mode'); };
 
   // ---------- Поле ----------
   const board = $('#board');
@@ -259,7 +333,7 @@
   board.appendChild(tokensLayer);
   const cellEl = (i) => board.querySelector(`.cell[data-i="${i}"]`);
 
-  $('#legend').innerHTML = ORDER.map((t) => `<li><i class="${DARK_THEME[t] ? 'dark' : ''}" style="background:${THEME_COLOR[t]}">${icon(t)}</i>${THEME_SHORT[t]}</li>`).join('');
+  $('#legend').innerHTML = ORDER.map((t) => `<li data-t="${t}"><i class="${DARK_THEME[t] ? 'dark' : ''}" style="background:${THEME_COLOR[t]}">${icon(t)}</i>${THEME_SHORT[t]}</li>`).join('');
 
   // Фишки живут постоянно, чтобы движение анимировалось, а не перерисовывалось
   const tokenEls = {};
@@ -296,6 +370,15 @@
   function renderQueue() {
     const q = $('#queue');
     q.innerHTML = '';
+    if (solo()) {
+      const b = document.createElement('span');
+      b.className = 'q on';
+      b.textContent = `Карточка ${Math.min(S.history.length + 1, SOLO_TOTAL)} из ${SOLO_TOTAL}`;
+      q.appendChild(b);
+      const done = new Set(S.history.map((h) => h.theme));
+      for (const li of document.querySelectorAll('#legend li')) li.classList.toggle('done', done.has(li.dataset.t));
+      return;
+    }
     const me = current();
     S.players.forEach((p) => {
       const b = document.createElement('span');
@@ -312,13 +395,14 @@
   function renderTurn() {
     const me = current();
     $('#turn-name').textContent = me ? me.name : '';
-    $('#turn-label').textContent = inWarmup(me) ? 'Разогрев · ходит' : 'Ходит';
+    $('#turn-label').textContent = inWarmup(me) ? 'Разогрев · ходит' : (solo() ? 'Твой ход' : 'Ходит');
     $('#dice-hint').textContent = 'Нажми на кубик';
     $('#dice-btn').classList.add('wait');
     renderQueue(); renderTokens();
   }
 
   function openGame() {
+    if (soloDone()) { openOffer(); return; }
     show('s-game');
     renderTurn();
     if (S.pending) openCard(true);
@@ -337,12 +421,11 @@
   }
 
   async function roll() {
-    if (busy || S.pending || !S.players.length) return;
+    if (busy || S.pending || !S.players.length || soloDone()) return;
     busy = true;
     const scene = $('#dice-btn');
     scene.classList.remove('wait'); scene.classList.add('busy');
     $('#dice-hint').textContent = '';
-    // замах перед броском
     bump(scene, 'windup');
     await sleep(reduced ? 0 : 110);
     haptic('medium'); sfx.roll();
@@ -352,18 +435,27 @@
     cube.style.transform = `rotateX(-18deg) rotateY(18deg) rotateX(${rx + spin * 360}deg) rotateY(${ry + spin * 360}deg)`;
     await sleep(reduced ? 50 : 1150);
     haptic('light');
-    bump($('#board'), 'thud');                 // поле чуть вздрагивает, когда кубик лёг
+    bump($('#board'), 'thud');
     $('#dice-hint').textContent = `Выпало ${v}`;
 
     const me = current();
     const warm = inWarmup(me);
     let p = S.pos[me.id] || 0;
-    for (let s = 0; s < v; s++) {
+    const step = async (ms) => {
       p = (p + 1) % N;
       S.pos[me.id] = p;
       renderTokens(me.id);
       haptic('select'); sfx.step();
-      await sleep(reduced ? 30 : 300);
+      await sleep(reduced ? 30 : ms);
+    };
+    for (let s = 0; s < v; s++) await step(300);
+    // «Сама»: каждая тема по одному разу – фишка доходит до ближайшей клетки с новой темой
+    if (solo() && !warm) {
+      const done = new Set(S.history.map((h) => h.theme));
+      done.add('razo');
+      if (done.has(themeOf(p))) $('#dice-hint').textContent = 'Тема уже была – идём к новой';
+      let guard = 0;
+      while (done.has(themeOf(p)) && guard++ < N) await step(180);
     }
     const land = cellEl(p);
     land.classList.add('land');
@@ -372,7 +464,7 @@
     land.classList.remove('land');
 
     const theme = warm ? 'razo' : themeOf(p);
-    S.pending = { pid: me.id, theme, idx: draw(theme), answer: null, note: '', warm };
+    S.pending = { pid: me.id, theme, idx: draw(theme), note: '', voice: null, warm };
     save();
     scene.classList.remove('busy');
     busy = false;
@@ -381,6 +473,124 @@
   $('#dice-btn').onclick = roll;
   $('#dice-btn').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); roll(); } };
 
+  // ---------- Голос: запись ----------
+  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  const MAX_REC = 180;
+  const rec = { mr: null, stream: null, chunks: [], t0: 0, timer: 0, stopping: null };
+  const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const extOf = (type) => (/mp4|aac|m4a/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm');
+  function pickType() {
+    const list = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+    return list.find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  }
+  async function startRec() {
+    if (!canRecord) { toast('Этот браузер не умеет записывать голос'); return; }
+    if (dict.on) stopDict();
+    try {
+      rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) { toast('Нет доступа к микрофону'); return; }
+    const type = pickType();
+    rec.chunks = [];
+    try { rec.mr = type ? new MediaRecorder(rec.stream, { mimeType: type }) : new MediaRecorder(rec.stream); }
+    catch (e) { rec.stream.getTracks().forEach((t) => t.stop()); toast('Запись не запускается'); return; }
+    rec.mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) rec.chunks.push(ev.data); };
+    rec.stopping = new Promise((res) => { rec.mr.onstop = res; });
+    rec.mr.start(1000);
+    rec.t0 = Date.now();
+    haptic('medium');
+    renderVoice();
+    rec.timer = setInterval(() => {
+      const s = (Date.now() - rec.t0) / 1000;
+      $('#rec-label').textContent = `Стоп · ${fmtDur(s)}`;
+      if (s >= MAX_REC) stopRec();
+    }, 250);
+  }
+  async function stopRec() {
+    if (!rec.mr) return;
+    clearInterval(rec.timer);
+    const mr = rec.mr, dur = (Date.now() - rec.t0) / 1000;
+    rec.mr = null;
+    try { mr.state !== 'inactive' && mr.stop(); } catch (e) {}
+    await rec.stopping;
+    rec.stream && rec.stream.getTracks().forEach((t) => t.stop());
+    rec.stream = null;
+    const type = (mr.mimeType || rec.chunks[0] && rec.chunks[0].type || 'audio/webm').split(';')[0];
+    const blob = new Blob(rec.chunks, { type });
+    rec.chunks = [];
+    if (!S.pending || blob.size < 800) { renderVoice(); return; }
+    const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    try {
+      await vdb.put(id, { blob, type, dur });
+      if (S.pending.voice) vdb.del(S.pending.voice.id).catch(() => {});
+      S.pending.voice = { id, dur: Math.round(dur), type };
+      save();
+      haptic('ok');
+    } catch (e) { toast('Не получилось сохранить голосовое'); }
+    renderVoice();
+  }
+  const blobUrls = [];
+  async function voiceUrl(id) {
+    try {
+      const v = await vdb.get(id);
+      if (!v || !v.blob) return null;
+      const u = URL.createObjectURL(v.blob); blobUrls.push(u); return u;
+    } catch (e) { return null; }
+  }
+  async function renderVoice() {
+    const pd = S.pending;
+    const recording = !!rec.mr;
+    $('#btn-rec').classList.toggle('on', recording);
+    $('#btn-rec').hidden = !canRecord;
+    $('#rec-label').textContent = recording ? 'Стоп · 0:00' : (pd && pd.voice ? 'Перезаписать' : 'Записать голосом');
+    $('#btn-dict').disabled = recording;
+    const clip = $('#voice-clip');
+    if (!recording && pd && pd.voice) {
+      clip.hidden = false;
+      const a = clip.querySelector('audio');
+      if (a.dataset.id !== pd.voice.id) { a.dataset.id = pd.voice.id; a.src = (await voiceUrl(pd.voice.id)) || ''; }
+      $('#clip-dur').textContent = fmtDur(pd.voice.dur);
+    } else clip.hidden = true;
+  }
+  $('#btn-rec').onclick = () => (rec.mr ? stopRec() : startRec());
+  $('#btn-voice-del').onclick = async () => {
+    const pd = S.pending;
+    if (!pd || !pd.voice) return;
+    vdb.del(pd.voice.id).catch(() => {});
+    pd.voice = null; save();
+    const a = $('#voice-clip audio'); a.removeAttribute('src'); a.dataset.id = '';
+    renderVoice();
+  };
+
+  // ---------- Голос: диктовка в текст (где браузер умеет) ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const dict = { on: false, r: null, base: '' };
+  function startDict() {
+    if (!SR || rec.mr) return;
+    const r = new SR();
+    r.lang = 'ru-RU'; r.continuous = true; r.interimResults = true;
+    const ta = $('#card-note');
+    dict.base = ta.value ? ta.value.replace(/\s*$/, ' ') : '';
+    r.onresult = (ev) => {
+      let fin = '', mid = '';
+      for (let i = 0; i < ev.results.length; i++) (ev.results[i].isFinal ? (fin += ev.results[i][0].transcript) : (mid += ev.results[i][0].transcript));
+      ta.value = (dict.base + fin + mid).slice(0, 1000);
+      if (S.pending) { S.pending.note = ta.value; save(); }
+    };
+    r.onerror = (ev) => { if (ev.error === 'not-allowed') toast('Нет доступа к микрофону'); stopDict(); };
+    r.onend = () => { if (dict.on) stopDict(); };
+    try { r.start(); } catch (e) { return; }
+    dict.on = true; dict.r = r;
+    $('#btn-dict').classList.add('on'); $('#dict-label').textContent = 'Стоп';
+  }
+  function stopDict() {
+    dict.on = false;
+    try { dict.r && dict.r.stop(); } catch (e) {}
+    dict.r = null;
+    $('#btn-dict').classList.remove('on'); $('#dict-label').textContent = 'Надиктовать';
+  }
+  $('#btn-dict').hidden = !SR;
+  $('#btn-dict').onclick = () => (dict.on ? stopDict() : startDict());
+
   // ---------- Карточка ----------
   const flip = $('#card-flip');
   function fillCard() {
@@ -388,20 +598,19 @@
     const me = S.players.find((x) => x.id === pd.pid);
     const chip = $('#card-theme');
     chip.innerHTML = icon(pd.theme) + '<span></span>';
-    chip.lastChild.textContent = pd.warm ? 'Первый круг · Разогрев' : DECKS[pd.theme].title;
+    chip.lastChild.textContent = pd.warm ? 'Разогрев' : DECKS[pd.theme].title;
     chip.style.background = THEME_COLOR[pd.theme];
     chip.style.color = DARK_THEME[pd.theme] ? '#fff' : '#121211';
     chip.style.boxShadow = pd.theme === 'razo' ? 'inset 0 0 0 1px rgba(18,18,17,.18)' : '';
-    $('#card-who').textContent = me ? me.name : '';
+    $('#card-who').textContent = solo() ? `${Math.min(S.history.length + 1, SOLO_TOTAL)} из ${SOLO_TOTAL}` : (me ? me.name : '');
     $('#card-phrase').textContent = DECKS[pd.theme].cards[pd.idx];
+    $('#card-hint').textContent = solo()
+      ? 'Продолжи фразу – первое, что приходит в голову. Напиши или запиши голосом.'
+      : 'Продолжи фразу вслух и расскажи, почему она тебе выпала. Ответ можно записать голосом или парой слов.';
+    $('#card-note').placeholder = solo() ? 'Мой ответ…' : 'Что ответила – коротко, по желанию';
     $('#card-note').value = pd.note || '';
-    $('#scale').classList.toggle('optional', pd.theme === 'razo');
-    for (const b of $('#scale').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.v === pd.answer));
-    updateDone();
-  }
-  function updateDone() {
-    const pd = S.pending;
-    $('#btn-done').disabled = !(pd && (pd.answer || pd.theme === 'razo'));
+    $('#btn-done').textContent = solo() && S.history.length + 1 >= SOLO_TOTAL ? 'Готово' : 'Дальше';
+    renderVoice();
   }
   async function openCard(instant) {
     fillCard();
@@ -413,41 +622,38 @@
     sfx.flip(); haptic('ok');
     setTimeout(focusCard, 450);
   }
-  // фокус внутри карточки (для клавиатуры и экранных читалок), не открывая клавиатуру телефона
   let kbd = false;
   document.addEventListener('keydown', () => { kbd = true; }, true);
   document.addEventListener('pointerdown', () => { kbd = false; }, true);
-  function focusCard() { if (!kbd) return; const b = $('#scale button'); b && b.focus({ preventScroll: true }); }
-  $('#scale').onclick = (e) => {
-    const b = e.target.closest('button');
-    if (!b || !S.pending) return;
-    S.pending.answer = S.pending.answer === b.dataset.v && S.pending.theme === 'razo' ? null : b.dataset.v;
-    haptic('select'); sfx.tap();
-    save(); fillCard();
-    bump(b, 'pop');
-  };
+  function focusCard() { if (!kbd) return; const b = $('#card-note'); b && b.focus({ preventScroll: true }); }
   $('#card-note').oninput = (e) => { if (S.pending) { S.pending.note = e.target.value; save(); } };
-  $('#btn-swap').onclick = () => {
-    if (!S.pending) return;
-    S.pending.idx = draw(S.pending.theme);
-    S.pending.answer = null;
+  $('#btn-swap').onclick = async () => {
+    const pd = S.pending;
+    if (!pd || rec.mr) return;
+    if ((pd.note || pd.voice) && !(await confirmAsk('Взять другую карточку? Ответ на эту сотрётся.'))) return;
+    if (dict.on) stopDict();
+    if (pd.voice) vdb.del(pd.voice.id).catch(() => {});
+    pd.idx = draw(pd.theme); pd.note = ''; pd.voice = null;
     save();
     flip.classList.remove('open');
     setTimeout(() => { fillCard(); flip.classList.add('open'); sfx.flip(); }, reduced ? 0 : 320);
   };
-  $('#btn-done').onclick = () => {
+  $('#btn-done').onclick = async () => {
+    if (rec.mr) await stopRec();
+    if (dict.on) stopDict();
     const pd = S.pending;
     if (!pd) return;
     const me = S.players.find((x) => x.id === pd.pid);
     S.history.push({
       pid: pd.pid, name: me ? me.name : '', theme: pd.theme,
-      text: DECKS[pd.theme].cards[pd.idx], answer: pd.answer, note: (pd.note || '').trim(), t: Date.now()
+      text: DECKS[pd.theme].cards[pd.idx], note: (pd.note || '').trim(), voice: pd.voice || null, t: Date.now()
     });
     S.pending = null;
     sfx.done();
-    nextTurn();
     $('#card-layer').hidden = true;
     flip.classList.remove('open');
+    if (soloDone()) { save(); openOffer(); return; }
+    nextTurn();
   };
   function nextTurn() {
     S.turn = (S.turn + 1) % S.players.length;
@@ -459,11 +665,13 @@
   // ---------- Меню ----------
   function openMenu() {
     $('#menu-sound').textContent = settings.sound ? 'Звук: включён' : 'Звук: выключен';
+    for (const el of document.querySelectorAll('#menu-layer [data-only=yulia]')) el.hidden = solo();
     $('#menu-layer').hidden = false; syncBack();
     if (kbd) $('#menu-layer .sheet-item').focus({ preventScroll: true });
   }
   function closeMenu() { $('#menu-layer').hidden = true; syncBack(); }
   $('#btn-menu').onclick = openMenu;
+  $('#btn-menu2').onclick = openMenu;
   $('#menu-layer').onclick = async (e) => {
     const act = e.target.closest('[data-act]');
     if (!act && e.target !== e.currentTarget) return;
@@ -477,30 +685,50 @@
     if (a === 'summary') openSummary();
     else if (a === 'skip') { if (!busy) nextTurn(); }
     else if (a === 'players') { show('s-setup'); renderPlayers(); }
+    else if (a === 'mode') show('s-mode');
     else if (a === 'new') newGame();
   };
 
   // Завершённую игру не стираем, а кладём в архив (последние 10)
   function archive() {
-    if (!S.history.length) return;
+    if (!S.history.length || solo()) return;
     const list = parseJSON(ls.get(ARCH)) || [];
     list.unshift({ at: Date.now(), startedAt: S.startedAt, players: S.players.map((p) => ({ id: p.id, name: p.name, color: p.color })), history: S.history });
     ls.set(ARCH, JSON.stringify(list.slice(0, 10)));
   }
   async function newGame() {
-    if (S.history.length && !(await confirmAsk('Начать новую игру? Итоги этой игры останутся в «Прошлых играх» на странице итогов.'))) return;
+    const q = solo() ? 'Пройти заново? Прошлые ответы сотрутся с телефона.' : 'Начать новую игру? Итоги этой игры останутся в «Прошлых играх» на странице итогов.';
+    if (S.history.length && !(await confirmAsk(q))) return;
     archive();
-    const keepPlayers = S.players, warm = S.warmup;
+    const keepPlayers = S.players, warm = S.warmup, consent = S.consent, consentAt = S.consentAt;
     S = fresh();
     S.uid = keepPlayers.reduce((m, p) => Math.max(m, +p.id.slice(1) || 0), 0);
-    S.players = keepPlayers; S.warmup = warm;
+    S.players = keepPlayers; S.warmup = solo() ? true : warm;
+    if (solo()) { S.consent = consent; S.consentAt = consentAt; }
     keepPlayers.forEach((p) => { S.pos[p.id] = 0; });
     save();
+    gcVoices();
     $('#card-layer').hidden = true;
     show('s-setup'); renderPlayers();
   }
+  // Удаляем голосовые, на которые больше никто не ссылается (ни игра, ни архив)
+  async function gcVoices() {
+    try {
+      const keep = new Set();
+      const add = (h) => { if (h && h.voice) keep.add(h.voice.id); };
+      for (const k of Object.values(MODE_KEY)) {
+        for (const kk of [k, k + '.bak']) {
+          const s = parseJSON(ls.get(kk));
+          if (s) { (s.history || []).forEach(add); if (s.pending && s.pending.voice) keep.add(s.pending.voice.id); }
+        }
+      }
+      (parseJSON(ls.get(ARCH)) || []).forEach((g) => (g.history || []).forEach(add));
+      const keys = await vdb.keys();
+      keys.filter((k) => !keep.has(k)).forEach((k) => vdb.del(k).catch(() => {}));
+    } catch (e) {}
+  }
 
-  // ---------- Итоги ----------
+  // ---------- Отчёт ----------
   function grouped(players, history) {
     const ids = new Set(players.map((p) => p.id));
     const out = players.map((p) => ({ p, items: history.filter((h) => h.pid === p.id) }));
@@ -508,31 +736,57 @@
     history.filter((h) => !ids.has(h.pid)).forEach((h) => { (map[h.pid] = map[h.pid] || { p: { name: h.name, color: '#6F6A63' }, items: [] }).items.push(h); });
     return out.concat(Object.values(map));
   }
+  // Где больше всего сказано: длина ответа + длительность голосового (+ старая отметка «Точно да»)
   function focusThemes(items) {
     const c = {};
-    items.filter((h) => h.answer === 'yes' && h.theme !== 'razo').forEach((h) => { c[h.theme] = (c[h.theme] || 0) + 1; });
-    return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([t]) => DECKS[t].title);
+    items.filter((h) => h.theme !== 'razo').forEach((h) => {
+      const w = (h.note ? Math.min(h.note.length, 400) / 40 : 0) + (h.voice ? Math.min(h.voice.dur, 180) / 15 : 0) + (h.answer === 'yes' ? 3 : 0);
+      if (w > 0) c[h.theme] = (c[h.theme] || 0) + w;
+    });
+    return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => DECKS[t].title);
   }
+  const painOf = (txt) => { const l = ' ' + (txt || '').toLowerCase() + ' '; return PAIN.filter((w) => l.includes(w)); };
+  function painQuotes(items) {
+    return items.filter((h) => h.note && painOf(h.note).length).map((h) => ({ h, words: painOf(h.note) }));
+  }
+  const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trim() + '…' : s);
+  const voiceCount = (items) => items.filter((h) => h.voice).length;
+
   function personCard(p, items) {
     const d = document.createElement('div');
     d.className = 'person';
     d.innerHTML = `<div class="person-head"><span class="token-i" style="background:${p.color}"></span><span class="name"></span><span class="cnt">${items.length} карт.</span></div>`;
     d.querySelector('.token-i').textContent = initial(p.name);
     d.querySelector('.name').textContent = p.name;
+    if (!items.length) { const e = document.createElement('p'); e.className = 'focus'; e.textContent = 'Ещё не ходила'; d.appendChild(e); return d; }
+    const rep = document.createElement('div'); rep.className = 'report';
     const f = focusThemes(items);
-    if (f.length) {
-      const fp = document.createElement('p'); fp.className = 'focus';
-      fp.innerHTML = 'Сильнее отозвалось: <b></b>'; fp.querySelector('b').textContent = f.join(', ');
-      d.appendChild(fp);
+    const pq = painQuotes(items);
+    const vc = voiceCount(items);
+    const line = (label, val) => { const el = document.createElement('p'); el.innerHTML = '<span></span> <b></b>'; el.firstChild.textContent = label; el.lastChild.textContent = val; rep.appendChild(el); };
+    line('Больше всего сказано:', f.length ? f.join(', ') : (vc || items.some((h) => h.note) ? 'пока только разогрев' : 'ответы не записаны'));
+    if (vc) line('Голосовых:', `${vc} – слушать ниже`);
+    if (pq.length) {
+      const h = document.createElement('p'); h.className = 'pain-h'; h.textContent = 'Где может болеть (сильные слова в ответах):'; rep.appendChild(h);
+      pq.slice(0, 4).forEach(({ h: it }) => {
+        const q = document.createElement('blockquote'); q.textContent = `«${cut(it.note, 160)}»`;
+        const s = document.createElement('small'); s.textContent = DECKS[it.theme].title; q.appendChild(s); rep.appendChild(q);
+      });
     }
-    if (!items.length) { const e = document.createElement('p'); e.className = 'focus'; e.textContent = 'Ещё не ходила'; d.appendChild(e); }
+    d.appendChild(rep);
     items.forEach((h) => {
       const e = document.createElement('div');
       e.className = 'entry';
-      e.innerHTML = `<div class="entry-top"><i style="background:${THEME_COLOR[h.theme]}"></i><span></span>${h.answer ? `<span class="badge ${h.answer}">${ANSWERS[h.answer]}</span>` : ''}</div><p></p>`;
+      e.innerHTML = `<div class="entry-top"><i style="background:${THEME_COLOR[h.theme]}"></i><span></span>${h.answer ? `<span class="badge ${h.answer}">${OLD_ANSWERS[h.answer]}</span>` : ''}</div><p></p>`;
       e.querySelector('.entry-top span').textContent = DECKS[h.theme].title;
       e.querySelector('p').textContent = h.text;
-      if (h.note) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Заметка: ' + h.note; e.appendChild(n); }
+      if (h.note) { const n = document.createElement('p'); n.className = 'ans'; n.textContent = h.note; e.appendChild(n); }
+      if (h.voice) {
+        const a = document.createElement('audio'); a.controls = true; a.preload = 'metadata'; a.className = 'clip';
+        voiceUrl(h.voice.id).then((u) => { if (u) a.src = u; else { const m = document.createElement('p'); m.className = 'note'; m.textContent = 'Голосовое не найдено на этом телефоне'; a.replaceWith(m); } });
+        e.appendChild(a);
+      }
+      if (!h.note && !h.voice && !h.answer) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Ответ не записан'; e.appendChild(n); }
       d.appendChild(e);
     });
     return d;
@@ -540,14 +794,16 @@
   const fmtDate = (ts) => new Date(ts || Date.now()).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
   function openSummary() {
     show('s-summary');
+    blobUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
     const box = $('#summary');
     box.innerHTML = '';
     if (!S.history.length) {
       const e = document.createElement('p'); e.className = 'empty';
-      e.textContent = 'Пока ни одной карточки. Итоги появятся после первых ходов.'; box.appendChild(e);
+      e.textContent = 'Пока ни одной карточки. Отчёт появится после первых ходов.'; box.appendChild(e);
     } else {
       grouped(S.players, S.history).forEach(({ p, items }) => box.appendChild(personCard(p, items)));
     }
+    $('#btn-voices').hidden = !voiceCount(S.history);
     const list = parseJSON(ls.get(ARCH)) || [];
     if (list.length) {
       const h = document.createElement('p'); h.className = 'label arch-label'; h.textContent = 'Прошлые игры';
@@ -562,17 +818,26 @@
       });
     }
   }
+  function answersText(items) {
+    const lines = [];
+    items.forEach((h) => {
+      lines.push(`• ${DECKS[h.theme].title}: «${h.text}»`);
+      if (h.note) lines.push(`  – ${h.note}`);
+      if (h.answer) lines.push(`  (отметка: ${OLD_ANSWERS[h.answer]})`);
+      if (h.voice) lines.push(`  [голосовое ${fmtDur(h.voice.dur)}]`);
+    });
+    return lines;
+  }
   function summaryText(players, history, ts) {
-    const lines = [`Итоги игры-знакомства, ${fmtDate(ts)}`, `Участниц: ${players.length}, карточек: ${history.length}`, ''];
+    const lines = [`Отчёт игры-знакомства, ${fmtDate(ts)}`, `Участниц: ${players.length}, карточек: ${history.length}`, ''];
     grouped(players, history).forEach(({ p, items }) => {
       if (!items.length) return;
       lines.push(`— ${p.name}`);
       const f = focusThemes(items);
-      if (f.length) lines.push(`Сильнее отозвалось: ${f.join(', ')}`);
-      items.forEach((h) => {
-        lines.push(`• ${DECKS[h.theme].title}: «${h.text}»${h.answer ? ' — ' + ANSWERS[h.answer] : ''}`);
-        if (h.note) lines.push(`  Заметка: ${h.note}`);
-      });
+      if (f.length) lines.push(`Больше всего сказано: ${f.join(', ')}`);
+      const pq = painQuotes(items);
+      if (pq.length) { lines.push('Где может болеть:'); pq.slice(0, 4).forEach(({ h }) => lines.push(`  «${cut(h.note, 160)}» (${DECKS[h.theme].title})`)); }
+      lines.push(...answersText(items));
       lines.push('');
     });
     return lines.join('\n').trim();
@@ -589,40 +854,106 @@
   async function copyText(text) {
     const ok = await copy(text);
     haptic(ok ? 'ok' : 'heavy'); ok && sfx.done();
-    toast(ok ? 'Итоги скопированы' : 'Не получилось скопировать');
+    toast(ok ? 'Скопировано' : 'Не получилось скопировать');
   }
-  $('#btn-copy').onclick = () => {
-    if (!S.history.length) { toast('Пока нечего копировать'); return; }
-    copyText(summaryText(S.players, S.history, S.startedAt));
-  };
-  // Отправка итогов Юле: открывается её чат в Telegram с готовым текстом, отправляет сам человек
-  const YULIA_TG = 'YUA1325';
-  $('#btn-send').onclick = async () => {
-    if (!S.history.length) { toast('Пока нечего отправлять'); return; }
-    let text = summaryText(S.players, S.history, S.startedAt);
+  // Чат Юли в Telegram с готовым текстом; отправляет сам человек
+  async function openTg(text) {
     await copy(text);
-    if (text.length > 3000) text = text.slice(0, 3000) + '\n…(полные итоги скопированы, вставь их в чат)';
+    if (text.length > 3000) text = text.slice(0, 3000) + '\n…(полный текст скопирован, вставь его в чат)';
     const url = 'https://t.me/' + YULIA_TG + '?text=' + encodeURIComponent(text);
     haptic('ok'); sfx.done();
     try {
       if (inTg && tg.openTelegramLink) tg.openTelegramLink(url);
       else window.open(url, '_blank', 'noopener');
     } catch (e) { location.href = url; }
-    toast('Итоги скопированы и открыт чат с Юлей');
+  }
+  // Голосовые – файлами через «Поделиться» (на телефоне можно выбрать Telegram)
+  async function shareVoices(items, who) {
+    const files = [];
+    let i = 0;
+    for (const h of items) {
+      if (!h.voice) continue;
+      try {
+        const v = await vdb.get(h.voice.id);
+        if (v && v.blob) files.push(new File([v.blob], `${(h.name || who || 'otvet').replace(/[^\wа-яё-]+/gi, '_')}_${++i}_${THEME_SHORT[h.theme]}.${extOf(v.type)}`, { type: v.type }));
+      } catch (e) {}
+    }
+    if (!files.length) { toast('Голосовых нет'); return false; }
+    if (navigator.canShare && navigator.canShare({ files })) {
+      try { await navigator.share({ files, title: 'Голосовые с игры' }); return true; }
+      catch (e) { if (e && e.name === 'AbortError') return false; }
+    }
+    toast('Здесь нельзя переслать файлы – запиши голосовое Юле прямо в чате');
+    return false;
+  }
+  $('#btn-copy').onclick = () => {
+    if (!S.history.length) { toast('Пока нечего копировать'); return; }
+    copyText(summaryText(S.players, S.history, S.startedAt));
   };
+  $('#btn-send').onclick = async () => {
+    if (!S.history.length) { toast('Пока нечего отправлять'); return; }
+    await openTg(summaryText(S.players, S.history, S.startedAt));
+    toast('Отчёт скопирован и открыт чат с Юлей');
+  };
+  $('#btn-voices').onclick = () => shareVoices(S.history);
   $('#btn-back').onclick = () => openGame();
   $('#btn-new').onclick = () => newGame();
+
+  // ---------- «Сама»: финал и предложения ----------
+  function openOffer() {
+    show('s-offer');
+    const me = S.players[0] || { name: '' };
+    $('#offer-h').textContent = me.name ? `${me.name}, спасибо за честность` : 'Спасибо за честность';
+    const f = focusThemes(S.history);
+    $('#offer-focus').textContent = f.length
+      ? `Больше всего ты сказала про: ${f.join(', ').toLowerCase()}. За такими ответами обычно стоит то, что давно просит внимания.`
+      : 'Ответы сохранены на твоём телефоне. Отправь их Юле, и она подскажет, что за ними стоит.';
+    for (const k of Object.keys(OFFERS)) {
+      const el = document.querySelector(`[data-offer="${k}"] .price`);
+      if (el) { el.textContent = OFFERS[k].price; el.hidden = !SHOW_PRICES; }
+    }
+    $('#offer-voices').hidden = !voiceCount(S.history);
+  }
+  function offerText(kind) {
+    const me = S.players[0] || { name: '' };
+    const o = OFFERS[kind];
+    const lines = [`Здравствуйте, Юля! Я ${me.name || '…'}, прошла игру-знакомство на сайте и хочу ${o.ask}.`];
+    if (kind === 'consult') lines.push('Фото приложу в этом чате.');
+    lines.push('', 'Мои ответы:', ...answersText(S.history));
+    if (voiceCount(S.history)) lines.push('', 'Часть ответов у меня голосом – пришлю следом.');
+    return lines.join('\n');
+  }
+  document.querySelectorAll('[data-offer] .pill').forEach((b) => {
+    b.onclick = async () => {
+      const kind = b.closest('[data-offer]').dataset.offer;
+      await openTg(offerText(kind));
+      toast(kind === 'consult' ? 'Открыт чат с Юлей – приложи своё фото' : 'Открыт чат с Юлей – просто отправь сообщение');
+    };
+  });
+  $('#offer-voices').onclick = () => shareVoices(S.history, (S.players[0] || {}).name);
+  $('#offer-copy').onclick = () => copyText(offerText('express'));
+  $('#offer-again').onclick = () => newGame();
 
   // ---------- Тост ----------
   let tt;
   function toast(msg) {
     const t = $('#toast');
     t.textContent = msg; t.classList.add('on');
-    clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2200);
+    clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600);
   }
 
   window.addEventListener('resize', () => { if (!$('#s-game').hidden) renderTokens(); });
+  window.addEventListener('pagehide', () => { if (rec.mr) stopRec(); });
 
   // ---------- Старт ----------
-  renderPlayers();
+  // ?mode=solo – воронка с сайта и роликов, ?mode=yulia – игра с Юлей. Без параметра – выбор,
+  // но если на телефоне уже идёт игра с Юлей, сразу в неё.
+  const qm = new URLSearchParams(location.search).get('mode');
+  if (qm === 'solo' || qm === 'yulia') enter(qm);
+  else {
+    const y = upgrade(parseJSON(ls.get(MODE_KEY.yulia)));
+    if (y && y.started && y.players.length) enter('yulia');
+    else show('s-mode');
+  }
+  gcVoices();
 })();

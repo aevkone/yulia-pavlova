@@ -87,7 +87,6 @@ h1{font-size:34px;line-height:1.08;font-weight:500;letter-spacing:-.04em;margin:
 .board.thud{animation:thud 380ms linear}
 @keyframes thud{0%{translate:0 0}15%{translate:0 3px}35%{translate:0 -2px}55%{translate:0 1px}75%{translate:0 -.5px}100%{translate:0 0}}
 .scene.windup .cube{scale:.9;transition:transform 1100ms cubic-bezier(.2,.75,.25,1),scale 110ms ease-in}
-.scale button.pop{animation:pop2 260ms var(--ease)}
 @keyframes pop2{0%{scale:1}40%{scale:1.08}100%{scale:1}}
 
 /* Кубик */
@@ -133,13 +132,7 @@ h1{font-size:34px;line-height:1.08;font-weight:500;letter-spacing:-.04em;margin:
 .card-who{font-size:13px;color:var(--gray)}
 .phrase{font-size:29px;line-height:1.14;font-weight:500;letter-spacing:-.035em;margin:26px 0 14px;text-wrap:balance}
 .card-hint{font-size:14px;color:var(--gray);margin-bottom:20px}
-.scale{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:5px;border-radius:18px;background:#E7E5E1}
-.scale button{height:48px;border-radius:14px;font-size:14px;font-weight:500;color:#3a3733;transition:background 200ms,color 200ms,transform 160ms var(--ease)}
-.scale button:active{transform:scale(.96)}
-.scale button[aria-checked=true]{background:#121211;color:#fff}
-.scale button[data-v=yes][aria-checked=true]{background:var(--accent-ink)}
-.scale.optional::before{content:'По желанию';grid-column:1/-1;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gray);text-align:center;padding-top:2px}
-#card-note{margin-top:10px;width:100%;border-radius:14px;background:#fff;padding:12px 14px;font-size:14px;resize:none;color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.1)}
+#card-note{margin-top:0;width:100%;border-radius:14px;background:#fff;padding:12px 14px;font-size:14px;resize:none;color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.1)}
 #card-note::placeholder{color:#A29C94}
 .card-actions{display:grid;grid-template-columns:auto 1fr;gap:8px;margin-top:14px}
 .card .pill.ghost{color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.16)}
@@ -207,3 +200,51 @@ h1{font-size:34px;line-height:1.08;font-weight:500;letter-spacing:-.04em;margin:
 .consent input:checked+.box::after{content:'';position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .consent input:focus-visible+.box{outline:2px solid var(--accent);outline-offset:3px}
 .consent a{color:var(--off);text-decoration:underline}
+
+/* v3: режимы, голос, отчёт, предложения */
+.link-btn{font-size:14px;color:var(--gray-d);text-decoration:underline;text-underline-offset:3px;padding:8px 4px}
+.modes{display:flex;flex-direction:column;gap:12px;margin-top:26px}
+.mode-card{text-align:left;padding:20px 20px 18px;border-radius:22px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:6px;transition:transform 160ms var(--ease),background 200ms}
+.mode-card:active{transform:scale(.98);background:var(--panel2)}
+.mode-card b{font-size:21px;font-weight:500;letter-spacing:-.025em}
+.mode-card b::after{content:' →';color:var(--accent)}
+.mode-card span{font-size:14px;color:var(--gray-d);line-height:1.45}
+.mode-card[data-mode=solo]{background:var(--off);color:#121211;box-shadow:none}
+.mode-card[data-mode=solo] span{color:#5a5650}
+.legend li.done{opacity:.35;text-decoration:line-through}
+body[data-mode=solo] .q.on{font-family:var(--mono);font-size:12px;letter-spacing:.06em;padding:0 14px}
+.voice{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.vbtn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:999px;background:#E7E5E1;color:#121211;font-size:14px;font-weight:500;transition:background 200ms,transform 160ms var(--ease)}
+.vbtn:active{transform:scale(.97)}
+.vbtn:disabled{opacity:.4}
+.vbtn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.rec-dot{width:10px;height:10px;border-radius:50%;background:var(--accent-ink)}
+.vbtn.on{background:#121211;color:#fff}
+.vbtn.on .rec-dot{background:#ff5a3c;animation:blink 1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.voice-clip{display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 6px 6px 8px;border-radius:16px;background:#E7E5E1}
+.voice-clip audio{flex:1;min-width:0;height:36px}
+.clip-dur{font-family:var(--mono);font-size:11px;color:var(--gray)}
+.clip-del{width:36px;height:36px;border-radius:12px;font-size:20px;color:var(--gray)}
+.report{background:var(--panel2);border-radius:16px;padding:12px 14px;margin:4px 0 10px;font-size:14px;display:flex;flex-direction:column;gap:4px}
+.report span{color:var(--gray-d)}
+.report b{font-weight:500;color:var(--off)}
+.pain-h{margin-top:6px;color:var(--accent);font-size:13px}
+.report blockquote{border-left:2px solid var(--accent);padding:2px 0 2px 10px;margin:4px 0;font-size:14px;line-height:1.4}
+.report blockquote small{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--gray-d);margin-top:2px}
+.entry .ans{font-size:14px;color:var(--off);opacity:.85;border-left:2px solid var(--line);padding-left:10px;margin-top:6px}
+.entry .clip{width:100%;height:36px;margin-top:8px}
+.offer{padding-top:18px;gap:0}
+.offer-lead{margin:18px 0 12px;font-weight:500}
+.offer-card{background:var(--panel);border-radius:22px;padding:18px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px}
+.offer-card:first-of-type{background:var(--off);color:#121211}
+.offer-card:first-of-type p{color:#5a5650}
+.offer-top{display:flex;align-items:baseline;gap:10px}
+.offer-top b{flex:1;font-size:19px;font-weight:500;letter-spacing:-.02em}
+.price{font-family:var(--mono);font-size:13px;color:var(--accent)}
+.offer-card p{font-size:14px;color:var(--gray-d);line-height:1.45}
+.offer-card small{font-size:12px;color:var(--gray-d);text-align:center}
+.offer-note{font-size:13px;color:var(--gray-d);margin:4px 2px 16px}
+.offer-more{display:flex;flex-direction:column;gap:10px;align-items:center;padding-bottom:12px}
+.duo{display:flex;gap:8px}
+.duo .pill{flex:1;padding:0 10px}
