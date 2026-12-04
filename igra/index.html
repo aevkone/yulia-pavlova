@@ -8,7 +8,7 @@
 <title>Игра-знакомство · Юлия Павлова</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div id="app">
@@ -163,6 +163,15 @@
     </div>
   </section>
 
+  <!-- Экран 5: ответы ушли в бота -->
+  <section class="screen" id="s-sent" hidden>
+    <div class="sent">
+      <span class="back-mark">Ю<i class="dot"></i></span>
+      <h1 id="sent-h">Готово! Твои ответы у Юли 🤍</h1>
+      <p class="muted" id="sent-sub">Возвращайся в чат</p>
+    </div>
+  </section>
+
   <!-- Карточка -->
   <div id="card-layer" class="layer" hidden>
     <div class="card-flip" id="card-flip">
@@ -207,7 +216,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="cards.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="cards.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

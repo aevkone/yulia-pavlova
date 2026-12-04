@@ -404,7 +404,7 @@
   }
 
   function openGame() {
-    if (soloDone()) { openOffer(); return; }
+    if (soloDone()) { S.botSentAt ? showSent() : openOffer(); return; }
     show('s-game');
     renderTurn();
     if (S.pending) openCard(true);
@@ -653,7 +653,7 @@
     sfx.done();
     $('#card-layer').hidden = true;
     flip.classList.remove('open');
-    if (soloDone()) { save(); openOffer(); return; }
+    if (soloDone()) { save(); finishSolo(); return; }
     nextTurn();
   };
   function nextTurn() {
@@ -899,6 +899,49 @@
   $('#btn-voices').onclick = () => shareVoices(S.history);
   $('#btn-back').onclick = () => openGame();
   $('#btn-new').onclick = () => newGame();
+
+  // ---------- «Сама» из Telegram-бота: ответы уходят боту, офферы показывает бот ----------
+  // Бот открывает игру как WebApp: igra/?mode=solo&bot=https://…workers.dev
+  const BOT_URL = (() => {
+    const b = new URLSearchParams(location.search).get('bot') || '';
+    return /^https:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(b) ? b.replace(/\/+$/, '') : '';
+  })();
+  const botReady = () => !!(BOT_URL && inTg && tg.initData);
+  function botAnswers() {
+    return S.history.map((h) => ({
+      theme: titleOf(h.theme),
+      text: h.text,
+      answer: h.note || (h.voice ? `[голосовое ${fmtDur(h.voice.dur)} – осталось на телефоне]` : '')
+    }));
+  }
+  async function finishSolo() {
+    if (!botReady()) { openOffer(); return; }
+    show('s-sent');
+    $('#sent-h').textContent = 'Отправляю ответы Юле…';
+    $('#sent-sub').hidden = true;
+    try {
+      const ctl = window.AbortController ? new AbortController() : null;
+      const tm = ctl && setTimeout(() => ctl.abort(), 12000);
+      const r = await fetch(BOT_URL + '/answers', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData: tg.initData, answers: botAnswers() }),
+        signal: ctl ? ctl.signal : undefined
+      });
+      tm && clearTimeout(tm);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      S.botSentAt = Date.now(); save();
+      haptic('ok'); sfx.done();
+      showSent();
+      setTimeout(() => { try { tg.close(); } catch (e) {} }, 1500);
+    } catch (e) {
+      openOffer();                                         // запасной путь – обычные офферы
+    }
+  }
+  function showSent() {
+    show('s-sent');
+    $('#sent-h').textContent = 'Готово! Твои ответы у Юли 🤍';
+    $('#sent-sub').hidden = false;
+  }
 
   // ---------- «Сама»: финал и предложения ----------
   function openOffer() {

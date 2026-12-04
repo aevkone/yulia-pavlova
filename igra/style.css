@@ -248,3 +248,5 @@ body[data-mode=solo] .q.on{font-family:var(--mono);font-size:12px;letter-spacing
 .offer-more{display:flex;flex-direction:column;gap:10px;align-items:center;padding-bottom:12px}
 .duo{display:flex;gap:8px}
 .duo .pill{flex:1;padding:0 10px}
+.sent{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;padding:24px}
+.sent h1{font-size:28px}
