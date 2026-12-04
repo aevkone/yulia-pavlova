@@ -8,7 +8,7 @@
 <title>Игра-знакомство · Юлия Павлова</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <div id="app">
@@ -71,7 +71,7 @@
         <ol id="rules-solo" hidden>
           <li>Бросай кубик – фишка остановится на теме.</li>
           <li>Всего 7 карточек: две про отношения и по одной про деньги, работу, семью, тело и уверенность.</li>
-          <li>Продолжи фразу – первое, что приходит в голову. Напиши или запиши голосом.</li>
+          <li>Продолжи фразу – первое, что приходит в голову. Напиши или надиктуй.</li>
           <li>В конце выбери, как Юля разберёт твои ответы.</li>
         </ol>
       </details>
@@ -97,6 +97,11 @@
         <li><b>Отвечай развёрнуто.</b> Чем подробнее ответ, тем точнее разбор.</li>
         <li><b>Твои ответы увидит только Юля.</b></li>
       </ul>
+      <label class="zapros" id="zapros-box" hidden>
+        <span class="zapros-h">Мой запрос</span>
+        <span class="zapros-sub">С чем ты пришла? Что хочешь понять или решить – своими словами. Так Юля увидит твои ответы через твой вопрос.</span>
+        <textarea id="zapros" rows="3" maxlength="600" placeholder="Например: не понимаю, почему отношения повторяются по одному сценарию"></textarea>
+      </label>
       <ul class="rules-list" id="rules-list-yulia" hidden>
         <li><b>Всё, что здесь звучит, остаётся между нами.</b></li>
         <li><b>Ты делаешь это для себя.</b> Здесь нет правильных и неправильных ответов.</li>
@@ -234,7 +239,7 @@
           <button class="pill ghost" id="btn-swap">Другая</button>
           <button class="pill accent" id="btn-done">Дальше</button>
         </div>
-        <p class="done-hint" id="done-hint" hidden>Чтобы идти дальше, ответь текстом или голосом</p>
+        <p class="done-hint" id="done-hint" hidden>Чтобы идти дальше, напиши или надиктуй ответ</p>
       </div>
     </div>
   </div>
@@ -255,6 +260,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="cards.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

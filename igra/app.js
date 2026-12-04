@@ -320,9 +320,20 @@
   function openRules() {
     $('#rules-list-solo').hidden = !solo();
     $('#rules-list-yulia').hidden = solo();
+    $('#zapros-box').hidden = !solo();
+    $('#zapros').value = S.zapros || '';
+    zaprosCheck();
     show('s-rules');
   }
+  // «Сама»: запрос обязателен до первой карточки
+  function zaprosCheck() {
+    const need = solo() && !(S.zapros || '').trim();
+    $('#btn-rules-go').disabled = need;
+    $('#btn-rules-go').textContent = need ? 'Впиши свой запрос' : 'Понятно, начинаем';
+  }
+  $('#zapros').oninput = (e) => { S.zapros = e.target.value; save(); zaprosCheck(); };
   $('#btn-rules-go').onclick = () => {
+    if (solo() && !(S.zapros || '').trim()) { toast('Напиши свой запрос'); $('#zapros').focus(); return; }
     if (!S.started) { S.started = true; S.startedAt = Date.now(); }
     save(); sfx.tap(); haptic('select');
     openGame();
@@ -556,7 +567,7 @@
     const pd = S.pending;
     const recording = !!rec.mr;
     $('#btn-rec').classList.toggle('on', recording);
-    $('#btn-rec').hidden = !canRecord;
+    $('#btn-rec').hidden = !canRecord || solo();
     $('#rec-label').textContent = recording ? 'Стоп · 0:00' : (pd && pd.voice ? 'Перезаписать' : 'Записать голосом');
     $('#btn-dict').disabled = recording;
     updateDone();
@@ -622,7 +633,7 @@
     $('#card-who').textContent = solo() ? `${Math.min(S.history.length + 1, SOLO_TOTAL)} из ${SOLO_TOTAL}` : (me ? me.name : '');
     $('#card-phrase').textContent = DECKS[pd.theme].cards[pd.idx];
     $('#card-hint').textContent = solo()
-      ? 'Постарайся ответить максимально развёрнуто: чем подробнее ответ, тем точнее Юля разберёт твою ситуацию. Напиши или запиши голосом.'
+      ? 'Постарайся ответить максимально развёрнуто: чем подробнее ответ, тем точнее Юля разберёт твою ситуацию. ' + (SR ? 'Напиши или надиктуй.' : 'Напиши – или надиктуй микрофоном на клавиатуре.')
       : 'Продолжи фразу вслух и расскажи, почему она тебе выпала. Ответ можно записать голосом или парой слов.';
     $('#card-note').placeholder = solo() ? 'Мой ответ…' : 'Что ответила – коротко, по желанию';
     $('#card-note').value = pd.note || '';
@@ -632,7 +643,7 @@
     startTimer();
   }
   // «Сама»: «Дальше» – только когда есть ответ (текст, голосовое или идёт запись)
-  const hasAnswer = (pd) => !!(pd && ((pd.note || '').trim() || pd.voice || rec.mr));
+  const hasAnswer = (pd) => !!(pd && ((pd.note || '').trim() || (!solo() && (pd.voice || rec.mr))));
   function updateDone() {
     const pd = S.pending;
     const need = solo() && !hasAnswer(pd);
@@ -690,7 +701,7 @@
     if (dict.on) stopDict();
     const pd = S.pending;
     if (!pd) return;
-    if (solo() && !hasAnswer(pd)) { toast('Ответь на карточку – текстом или голосом'); updateDone(); return; }
+    if (solo() && !hasAnswer(pd)) { toast('Напиши или надиктуй ответ'); updateDone(); return; }
     clearInterval(timerId);
     const me = S.players.find((x) => x.id === pd.pid);
     S.history.push({
@@ -963,7 +974,8 @@
       const ans = (h.note || '').trim() || (h.voice ? `[голосовое ${fmtDur(h.voice.dur)} – осталось на телефоне]` : 'без ответа');
       return `${i + 1}. ${titleOf(h.theme)}: ${h.text}\nОтвет: ${ans}`;
     });
-    return ((me.name ? `Имя в игре: ${me.name}\n\n` : '') + rows.join('\n\n')).slice(0, 3800);
+    const z = (S.zapros || '').trim();
+    return ((me.name ? `Имя в игре: ${me.name}\n\n` : '') + (z ? `Мой запрос: ${z}\n\n` : '') + rows.join('\n\n')).slice(0, 3800);
   }
   async function finishSolo() {
     if (!botReady()) { openOffer(); return; }
@@ -1008,6 +1020,7 @@
     const me = S.players[0] || { name: '' };
     const o = OFFERS[kind];
     const lines = [`Здравствуйте, Юля! Я ${me.name || '…'}, прошла игру-знакомство на сайте и хочу ${o.ask}.`];
+    if ((S.zapros || '').trim()) lines.push('', 'Мой запрос: ' + S.zapros.trim());
     lines.push('', 'Мои ответы:', ...answersText(S.history));
     if (voiceCount(S.history)) lines.push('', 'Часть ответов у меня голосом – пришлю следом.');
     return lines.join('\n');
