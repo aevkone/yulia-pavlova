@@ -417,7 +417,8 @@
   }
 
   function openGame() {
-    if (soloDone()) { S.botSentAt ? showSent() : openOffer(); return; }
+    // из бота (есть cid) повторное открытие после отправки – сразу новая игра; попыток сколько угодно (лимит – в ChatPlace)
+    if (soloDone()) { if (S.botSentAt && botReady()) { newGame(true); return; } S.botSentAt ? showSent() : openOffer(); return; }
     show('s-game');
     renderTurn();
     if (S.pending) openCard(true);
@@ -744,9 +745,9 @@
     list.unshift({ at: Date.now(), startedAt: S.startedAt, players: S.players.map((p) => ({ id: p.id, name: p.name, color: p.color })), history: S.history });
     ls.set(ARCH, JSON.stringify(list.slice(0, 10)));
   }
-  async function newGame() {
+  async function newGame(quick) {
     const q = solo() ? 'Пройти заново? Прошлые ответы сотрутся с телефона.' : 'Начать новую игру? Итоги этой игры останутся в «Прошлых играх» на странице итогов.';
-    if (S.history.length && !(await confirmAsk(q))) return;
+    if (!quick && S.history.length && !(await confirmAsk(q))) return;
     archive();
     const keepPlayers = S.players, consent = S.consent, consentAt = S.consentAt;
     S = fresh();
@@ -757,6 +758,8 @@
     save();
     gcVoices();
     $('#card-layer').hidden = true;
+    // «Пройти ещё раз» в «Сама»: имя и согласие уже есть – сразу к правилам
+    if (quick && solo() && S.players.length && S.consent) { openRules(); return; }
     show('s-setup'); renderPlayers();
   }
   // Удаляем голосовые, на которые больше никто не ссылается (ни игра, ни архив)
@@ -978,6 +981,7 @@
       openOffer();                                         // запасной путь – обычные офферы
     }
   }
+  $('#btn-sent-again').onclick = () => newGame(true);
   function showSent() {
     show('s-sent');
     $('#sent-h').textContent = 'Готово! Твои ответы у Юли 🤍';
