@@ -3,7 +3,7 @@
   // v3 · 04.12.2026: два режима – «С Юлей» (телефон по кругу) и «Сама» (7 карточек и предложения Юли).
   // Шкала «да/нет» убрана: ответ текстом и голосовым (запись хранится в IndexedDB на этом телефоне),
   // итоги – отчёт для Юли: темы, где больше всего сказано, фразы с сильными словами, все ответы.
-  const VERSION = 3;
+  const VERSION = 4;
   const ARCH = 'yulia-igra-archive';
   const SET = 'yulia-igra-settings';
   const MODE_KEY = { yulia: 'yulia-igra-v1', solo: 'yulia-igra-solo' }; // старый ключ оставлен, чтобы не потерять начатые игры
@@ -37,8 +37,12 @@
     razo: '<circle cx="12" cy="12" r="3.6"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M6 18l1.4-1.4M16.6 7.4L18 6"/>'
   };
   const icon = (t) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t]}</svg>`;
-  const ORDER = ['otn', 'den', 'real', 'sem', 'telo', 'uver', 'razo'];
-  const SOLO_TOTAL = 7;                      // разогрев + по одной карточке на 6 тем
+  // 04.12.2026: колода «Разогрев» убрана, вместо неё вторая порция «Отношений» – эта тема на поле чаще
+  const THEMES = ['otn', 'den', 'real', 'sem', 'telo', 'uver'];
+  const ORDER = ['otn', 'den', 'otn', 'real', 'sem', 'telo', 'uver'];
+  const SOLO_QUOTA = { otn: 2 };            // «Сама»: отношения – 2 карточки, остальные темы по 1
+  const SOLO_TOTAL = 7;
+  const titleOf = (t) => (DECKS[t] ? DECKS[t].title : THEME_SHORT[t] || t);
   const TOKEN_COLORS = ['#F3F1EE', '#F0D59A', '#E9B89A', '#B9C7AE', '#BFB3D6', '#9FC1C9', '#E3A9A0', '#C9C3BA', '#F6E7C8', '#D4E2C6'];
   const OLD_ANSWERS = { no: 'Точно нет', mid: 'И да, и нет', yes: 'Точно да' };   // только для игр до v3
   // Сильные слова – подсказка Юле, где может болеть. Не диагноз.
@@ -53,7 +57,7 @@
   for (let c = 4; c >= 0; c--) CELLS.push([6, c]);
   for (let r = 5; r >= 1; r--) CELLS.push([r, 0]);
   const N = CELLS.length;
-  const themeOf = (i) => (i === 0 ? 'razo' : ORDER[(i * 3) % 7]);
+  const themeOf = (i) => ORDER[(i * 3) % 7];
 
   // ---------- Хранилище ----------
   const ls = {
@@ -160,12 +164,13 @@
   let MODE = null, KEY = null, BAK = null, S = null;
   const solo = () => MODE === 'solo';
   function fresh() {
-    return { v: VERSION, mode: MODE, players: [], pos: {}, turn: 0, decks: {}, history: [], pending: null, started: false, uid: 0, warmup: true, startedAt: null };
+    return { v: VERSION, mode: MODE, players: [], pos: {}, turn: 0, decks: {}, history: [], pending: null, started: false, uid: 0, warmup: false, startedAt: null };
   }
   // Миграции: каждая поднимает сохранение на одну версию. Не удалять старые.
   const MIGRATIONS = {
     1: (s) => { s.warmup = false; s.startedAt = null; s.v = 2; return s; },   // у старых игр разогрев не включаем
-    2: (s) => { if (s.pending) { delete s.pending.answer; s.pending.voice = null; } s.mode = 'yulia'; s.v = 3; return s; }
+    2: (s) => { if (s.pending) { delete s.pending.answer; s.pending.voice = null; } s.mode = 'yulia'; s.v = 3; return s; },
+    3: (s) => { s.warmup = false; if (s.pending && !DECKS[s.pending.theme]) s.pending = null; s.v = 4; return s; }   // разогрева больше нет
   };
   function valid(s) {
     return s && typeof s === 'object' && Array.isArray(s.players) && s.pos && typeof s.pos === 'object'
@@ -197,7 +202,7 @@
     KEY = MODE_KEY[MODE]; BAK = KEY + '.bak';
     S = load() || fresh();
     S.mode = MODE;
-    if (solo()) S.warmup = true;
+    S.warmup = false;
     document.body.dataset.mode = MODE;
     try { const u = new URL(location.href); u.searchParams.set('mode', MODE); history.replaceState(null, '', u); } catch (e) {}
   }
@@ -214,7 +219,7 @@
   }
   const current = () => S.players[S.turn % S.players.length];
   const turnsOf = (pid) => S.history.filter((h) => h.pid === pid).length;
-  const inWarmup = (p) => S.warmup && p && turnsOf(p.id) === 0;
+  const inWarmup = () => false;
   const soloDone = () => solo() && S.history.length >= SOLO_TOTAL;
 
   // ---------- Экраны ----------
@@ -282,12 +287,9 @@
     $('#opt-consent').checked = !!S.consent;
     $('#consent-row').hidden = S.started;
     $('#btn-start').textContent = S.started ? 'Вернуться к игре' : (one ? 'Начать' : 'Начать игру');
-    $('#opt-warmup').checked = !!S.warmup;
-    $('#opt-warmup-row').hidden = S.started || one;
     $('#rules-yulia').hidden = one; $('#rules-solo').hidden = !one;
     syncBack();
   }
-  $('#opt-warmup').onchange = (e) => { S.warmup = e.target.checked; save(); };
   $('#opt-consent').onchange = (e) => { S.consent = e.target.checked; S.consentAt = S.consent ? Date.now() : 0; save(); renderPlayers(); };
   $('#add-form').onsubmit = (e) => {
     e.preventDefault();
@@ -333,7 +335,7 @@
   board.appendChild(tokensLayer);
   const cellEl = (i) => board.querySelector(`.cell[data-i="${i}"]`);
 
-  $('#legend').innerHTML = ORDER.map((t) => `<li data-t="${t}"><i class="${DARK_THEME[t] ? 'dark' : ''}" style="background:${THEME_COLOR[t]}">${icon(t)}</i>${THEME_SHORT[t]}</li>`).join('');
+  $('#legend').innerHTML = THEMES.map((t) => `<li data-t="${t}"><i class="${DARK_THEME[t] ? 'dark' : ''}" style="background:${THEME_COLOR[t]}">${icon(t)}</i>${THEME_SHORT[t]}</li>`).join('');
 
   // Фишки живут постоянно, чтобы движение анимировалось, а не перерисовывалось
   const tokenEls = {};
@@ -375,8 +377,8 @@
       b.className = 'q on';
       b.textContent = `Карточка ${Math.min(S.history.length + 1, SOLO_TOTAL)} из ${SOLO_TOTAL}`;
       q.appendChild(b);
-      const done = new Set(S.history.map((h) => h.theme));
-      for (const li of document.querySelectorAll('#legend li')) li.classList.toggle('done', done.has(li.dataset.t));
+      const cnt = {}; S.history.forEach((h) => { cnt[h.theme] = (cnt[h.theme] || 0) + 1; });
+      for (const li of document.querySelectorAll('#legend li')) li.classList.toggle('done', (cnt[li.dataset.t] || 0) >= (SOLO_QUOTA[li.dataset.t] || 1));
       return;
     }
     const me = current();
@@ -450,12 +452,11 @@
     };
     for (let s = 0; s < v; s++) await step(300);
     // «Сама»: каждая тема по одному разу – фишка доходит до ближайшей клетки с новой темой
-    if (solo() && !warm) {
-      const done = new Set(S.history.map((h) => h.theme));
-      done.add('razo');
-      if (done.has(themeOf(p))) $('#dice-hint').textContent = 'Тема уже была – идём к новой';
+    if (solo()) {
+      const full = (th) => S.history.filter((h) => h.theme === th).length >= (SOLO_QUOTA[th] || 1);
+      if (full(themeOf(p))) $('#dice-hint').textContent = 'Тема уже была – идём к новой';
       let guard = 0;
-      while (done.has(themeOf(p)) && guard++ < N) await step(180);
+      while (full(themeOf(p)) && guard++ < N) await step(180);
     }
     const land = cellEl(p);
     land.classList.add('land');
@@ -463,7 +464,7 @@
     await sleep(reduced ? 30 : 450);
     land.classList.remove('land');
 
-    const theme = warm ? 'razo' : themeOf(p);
+    const theme = themeOf(p);
     S.pending = { pid: me.id, theme, idx: draw(theme), note: '', voice: null, warm };
     save();
     scene.classList.remove('busy');
@@ -598,7 +599,7 @@
     const me = S.players.find((x) => x.id === pd.pid);
     const chip = $('#card-theme');
     chip.innerHTML = icon(pd.theme) + '<span></span>';
-    chip.lastChild.textContent = pd.warm ? 'Разогрев' : DECKS[pd.theme].title;
+    chip.lastChild.textContent = titleOf(pd.theme);
     chip.style.background = THEME_COLOR[pd.theme];
     chip.style.color = DARK_THEME[pd.theme] ? '#fff' : '#121211';
     chip.style.boxShadow = pd.theme === 'razo' ? 'inset 0 0 0 1px rgba(18,18,17,.18)' : '';
@@ -700,10 +701,10 @@
     const q = solo() ? 'Пройти заново? Прошлые ответы сотрутся с телефона.' : 'Начать новую игру? Итоги этой игры останутся в «Прошлых играх» на странице итогов.';
     if (S.history.length && !(await confirmAsk(q))) return;
     archive();
-    const keepPlayers = S.players, warm = S.warmup, consent = S.consent, consentAt = S.consentAt;
+    const keepPlayers = S.players, consent = S.consent, consentAt = S.consentAt;
     S = fresh();
     S.uid = keepPlayers.reduce((m, p) => Math.max(m, +p.id.slice(1) || 0), 0);
-    S.players = keepPlayers; S.warmup = solo() ? true : warm;
+    S.players = keepPlayers; S.warmup = false;
     if (solo()) { S.consent = consent; S.consentAt = consentAt; }
     keepPlayers.forEach((p) => { S.pos[p.id] = 0; });
     save();
@@ -743,7 +744,7 @@
       const w = (h.note ? Math.min(h.note.length, 400) / 40 : 0) + (h.voice ? Math.min(h.voice.dur, 180) / 15 : 0) + (h.answer === 'yes' ? 3 : 0);
       if (w > 0) c[h.theme] = (c[h.theme] || 0) + w;
     });
-    return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => DECKS[t].title);
+    return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => titleOf(t));
   }
   const painOf = (txt) => { const l = ' ' + (txt || '').toLowerCase() + ' '; return PAIN.filter((w) => l.includes(w)); };
   function painQuotes(items) {
@@ -770,7 +771,7 @@
       const h = document.createElement('p'); h.className = 'pain-h'; h.textContent = 'Где может болеть (сильные слова в ответах):'; rep.appendChild(h);
       pq.slice(0, 4).forEach(({ h: it }) => {
         const q = document.createElement('blockquote'); q.textContent = `«${cut(it.note, 160)}»`;
-        const s = document.createElement('small'); s.textContent = DECKS[it.theme].title; q.appendChild(s); rep.appendChild(q);
+        const s = document.createElement('small'); s.textContent = titleOf(it.theme); q.appendChild(s); rep.appendChild(q);
       });
     }
     d.appendChild(rep);
@@ -778,7 +779,7 @@
       const e = document.createElement('div');
       e.className = 'entry';
       e.innerHTML = `<div class="entry-top"><i style="background:${THEME_COLOR[h.theme]}"></i><span></span>${h.answer ? `<span class="badge ${h.answer}">${OLD_ANSWERS[h.answer]}</span>` : ''}</div><p></p>`;
-      e.querySelector('.entry-top span').textContent = DECKS[h.theme].title;
+      e.querySelector('.entry-top span').textContent = titleOf(h.theme);
       e.querySelector('p').textContent = h.text;
       if (h.note) { const n = document.createElement('p'); n.className = 'ans'; n.textContent = h.note; e.appendChild(n); }
       if (h.voice) {
@@ -821,7 +822,7 @@
   function answersText(items) {
     const lines = [];
     items.forEach((h) => {
-      lines.push(`• ${DECKS[h.theme].title}: «${h.text}»`);
+      lines.push(`• ${titleOf(h.theme)}: «${h.text}»`);
       if (h.note) lines.push(`  – ${h.note}`);
       if (h.answer) lines.push(`  (отметка: ${OLD_ANSWERS[h.answer]})`);
       if (h.voice) lines.push(`  [голосовое ${fmtDur(h.voice.dur)}]`);
@@ -836,7 +837,7 @@
       const f = focusThemes(items);
       if (f.length) lines.push(`Больше всего сказано: ${f.join(', ')}`);
       const pq = painQuotes(items);
-      if (pq.length) { lines.push('Где может болеть:'); pq.slice(0, 4).forEach(({ h }) => lines.push(`  «${cut(h.note, 160)}» (${DECKS[h.theme].title})`)); }
+      if (pq.length) { lines.push('Где может болеть:'); pq.slice(0, 4).forEach(({ h }) => lines.push(`  «${cut(h.note, 160)}» (${titleOf(h.theme)})`)); }
       lines.push(...answersText(items));
       lines.push('');
     });
