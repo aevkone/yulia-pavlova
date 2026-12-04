@@ -900,19 +900,19 @@
   $('#btn-back').onclick = () => openGame();
   $('#btn-new').onclick = () => newGame();
 
-  // ---------- «Сама» из Telegram-бота: ответы уходят боту, офферы показывает бот ----------
-  // Бот открывает игру как WebApp: igra/?mode=solo&bot=https://…workers.dev
-  const BOT_URL = (() => {
-    const b = new URLSearchParams(location.search).get('bot') || '';
-    return /^https:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(b) ? b.replace(/\/+$/, '') : '';
-  })();
-  const botReady = () => !!(BOT_URL && inTg && tg.initData);
-  function botAnswers() {
-    return S.history.map((h) => ({
-      theme: titleOf(h.theme),
-      text: h.text,
-      answer: h.note || (h.voice ? `[голосовое ${fmtDur(h.voice.dur)} – осталось на телефоне]` : '')
-    }));
+  // ---------- «Сама» из Telegram-бота (ChatPlace): ответы уходят во входящий вебхук ChatPlace ----------
+  // Бот даёт ссылку: igra/?mode=solo&cp=<токен вебхука>&cid=<clientId подписчика>
+  const QS = new URLSearchParams(location.search);
+  const CP = /^[0-9a-f]{40,160}$/.test(QS.get('cp') || '') ? QS.get('cp') : '';
+  const CID = /^[0-9a-f-]{36}$/i.test(QS.get('cid') || '') ? QS.get('cid') : '';
+  const botReady = () => !!(CP && CID);
+  function botAnswersText() {
+    const me = S.players[0] || { name: '' };
+    const rows = S.history.map((h, i) => {
+      const ans = (h.note || '').trim() || (h.voice ? `[голосовое ${fmtDur(h.voice.dur)} – осталось на телефоне]` : 'без ответа');
+      return `${i + 1}. ${titleOf(h.theme)}: «${h.text}» – ${ans}`;
+    });
+    return ((me.name ? `Имя в игре: ${me.name}\n` : '') + rows.join('\n')).slice(0, 3800);
   }
   async function finishSolo() {
     if (!botReady()) { openOffer(); return; }
@@ -920,19 +920,12 @@
     $('#sent-h').textContent = 'Отправляю ответы Юле…';
     $('#sent-sub').hidden = true;
     try {
-      const ctl = window.AbortController ? new AbortController() : null;
-      const tm = ctl && setTimeout(() => ctl.abort(), 12000);
-      const r = await fetch(BOT_URL + '/answers', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ initData: tg.initData, answers: botAnswers() }),
-        signal: ctl ? ctl.signal : undefined
-      });
-      tm && clearTimeout(tm);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const body = new URLSearchParams({ clientId: CID, sid: CID + '-' + (S.startedAt || Date.now()), answers: botAnswersText() });
+      // простой запрос без preflight: ответ ChatPlace браузеру не нужен
+      await fetch('https://api.chatplace.io/hooks/' + CP, { method: 'POST', mode: 'no-cors', body });
       S.botSentAt = Date.now(); save();
       haptic('ok'); sfx.done();
       showSent();
-      setTimeout(() => { try { tg.close(); } catch (e) {} }, 1500);
     } catch (e) {
       openOffer();                                         // запасной путь – обычные офферы
     }
@@ -940,6 +933,7 @@
   function showSent() {
     show('s-sent');
     $('#sent-h').textContent = 'Готово! Твои ответы у Юли 🤍';
+    $('#sent-sub').textContent = 'Возвращайся в чат с ботом – там я написала, что дальше';
     $('#sent-sub').hidden = false;
   }
 
