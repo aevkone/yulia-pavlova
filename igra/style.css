@@ -259,3 +259,4 @@ body[data-mode=solo] .q.on{font-family:var(--mono);font-size:12px;letter-spacing
 .card-timer.over{color:#c0261b;font-family:var(--f);font-weight:500}.card-timer.over i{background:#c0261b;animation:blink 1s ease-in-out infinite}
 .card .phrase{margin-top:12px}
 .done-hint{font-size:12px;color:var(--gray);text-align:center;margin-top:8px}
+.price{white-space:nowrap}

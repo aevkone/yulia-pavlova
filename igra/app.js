@@ -11,12 +11,14 @@
   const DECKS = window.DECKS;
   const YULIA_TG = 'YUA1325';
 
-  // Предложения в режиме «Сама». Цены по правилам завода в контенте не показываем,
-  // пока Валерия не скажет иначе: SHOW_PRICES = true включит их на кнопках.
-  const SHOW_PRICES = false;
+  // Предложения после игры в режиме «Сама» (линейка от 04.12.2026, цены показываем – решение Валерии).
+  // Авторазбор выдаёт только бот после оплаты, поэтому с сайта он ведёт в бота.
+  const SHOW_PRICES = true;
+  const BOT_LINK = 'https://t.me/notrewpo_bot?start=site';
   const OFFERS = {
-    express: { title: 'Экспресс-разбор голосом', price: '2 999 ₽', ask: 'экспресс-разбор голосом' },
-    consult: { title: 'Консультация с разбором по фото', price: '10 000 ₽', ask: 'консультацию с разбором по фото' }
+    auto: { title: 'Авторазбор', price: '999 ₽', bot: true },
+    voice: { title: 'Консультация голосом', price: '3 999 ₽', ask: 'консультацию голосом' },
+    deep: { title: 'Консультация с разбором тонкого тела', price: '9 999 ₽', ask: 'консультацию с разбором тонкого тела (онлайн, 2–3 часа)' }
   };
 
   // Цвета колод — в гамме сайта
@@ -1002,7 +1004,6 @@
     const me = S.players[0] || { name: '' };
     const o = OFFERS[kind];
     const lines = [`Здравствуйте, Юля! Я ${me.name || '…'}, прошла игру-знакомство на сайте и хочу ${o.ask}.`];
-    if (kind === 'consult') lines.push('Фото приложу в этом чате.');
     lines.push('', 'Мои ответы:', ...answersText(S.history));
     if (voiceCount(S.history)) lines.push('', 'Часть ответов у меня голосом – пришлю следом.');
     return lines.join('\n');
@@ -1010,12 +1011,18 @@
   document.querySelectorAll('[data-offer] .pill').forEach((b) => {
     b.onclick = async () => {
       const kind = b.closest('[data-offer]').dataset.offer;
+      if (OFFERS[kind].bot) {
+        haptic('ok'); sfx.done();
+        try { if (inTg && tg.openTelegramLink) tg.openTelegramLink(BOT_LINK); else window.open(BOT_LINK, '_blank', 'noopener'); }
+        catch (e) { location.href = BOT_LINK; }
+        return;
+      }
       await openTg(offerText(kind));
-      toast(kind === 'consult' ? 'Открыт чат с Юлей – приложи своё фото' : 'Открыт чат с Юлей – просто отправь сообщение');
+      toast('Открыт чат с Юлей – просто отправь сообщение');
     };
   });
   $('#offer-voices').onclick = () => shareVoices(S.history, (S.players[0] || {}).name);
-  $('#offer-copy').onclick = () => copyText(offerText('express'));
+  $('#offer-copy').onclick = () => copyText(offerText('voice'));
   $('#offer-again').onclick = () => newGame();
 
   // ---------- Тост ----------

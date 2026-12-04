@@ -8,7 +8,7 @@
 <title>Игра-знакомство · Юлия Павлова</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <div id="app">
@@ -174,18 +174,22 @@
       <h1 id="offer-h">Спасибо за честность</h1>
       <p class="muted" id="offer-focus"></p>
       <p class="offer-lead">Хочешь понять, что стоит за твоими ответами? Выбери, как Юля их разберёт:</p>
-      <div class="offer-card" data-offer="express">
-        <div class="offer-top"><b>Экспресс-разбор голосом</b><span class="price" hidden></span></div>
-        <p>Юля прочитает и послушает твои ответы и пришлёт голосовое: что за ними стоит и с чего начать.</p>
-        <button class="pill accent wide">Хочу экспресс-разбор</button>
+      <div class="offer-card" data-offer="auto">
+        <div class="offer-top"><b>🔍 Авторазбор</b><span class="price" hidden></span></div>
+        <p>Автоматический разбор твоих ответов и вопросы для саморазбора. Работает в Telegram-боте Юли: пройди игру там, и после оплаты разбор придёт сразу.</p>
+        <button class="pill accent wide">Пройти в Telegram-боте</button>
       </div>
-      <div class="offer-card" data-offer="consult">
-        <div class="offer-top"><b>Консультация с разбором по фото</b><span class="price" hidden></span></div>
-        <p>Личная встреча: разбираете ответы игры и твоё фото, находите, что мешает, и что с этим делать.</p>
+      <div class="offer-card" data-offer="voice">
+        <div class="offer-top"><b>🎧 Консультация голосом</b><span class="price" hidden></span></div>
+        <p>Юля прочитает твои ответы и ответит голосом: что за ними стоит и с чего начать.</p>
+        <button class="pill ghost wide">Хочу консультацию голосом</button>
+      </div>
+      <div class="offer-card" data-offer="deep">
+        <div class="offer-top"><b>🤍 Консультация с разбором тонкого тела</b><span class="price" hidden></span></div>
+        <p>Онлайн-встреча с Юлей на 2–3 часа: глубоко разбираете твои ответы и находите, что мешает и что с этим делать.</p>
         <button class="pill ghost wide">Хочу консультацию</button>
-        <small>После открытия чата приложи своё фото.</small>
       </div>
-      <p class="offer-note">Откроется чат с Юлей в Telegram, ответы уже будут в сообщении. Оплата и время – прямо в переписке.</p>
+      <p class="offer-note">Консультации: откроется чат с Юлей в Telegram, ответы уже будут в сообщении. Оплата и время – прямо в переписке.</p>
       <div class="offer-more">
         <button id="offer-voices" class="pill ghost wide" hidden>Переслать Юле мои голосовые</button>
         <button id="offer-copy" class="pill ghost wide">Скопировать ответы</button>
@@ -249,7 +253,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="cards.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="cards.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
