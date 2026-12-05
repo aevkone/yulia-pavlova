@@ -329,10 +329,11 @@
   function zaprosCheck() {
     const need = solo() && !(S.zapros || '').trim();
     $('#btn-rules-go').disabled = need;
-    $('#btn-rules-go').textContent = need ? 'Впиши свой запрос' : 'Понятно, начинаем';
+    $('#btn-rules-go').textContent = need ? 'Впиши свой запрос' : (solo() ? 'Спасибо, что поделилась. Начинаем' : 'Понятно, начинаем');
   }
   $('#zapros').oninput = (e) => { S.zapros = e.target.value; save(); zaprosCheck(); };
   $('#btn-rules-go').onclick = () => {
+    if (dict.on) stopDict();
     if (solo() && !(S.zapros || '').trim()) { toast('Напиши свой запрос'); $('#zapros').focus(); return; }
     if (!S.started) { S.started = true; S.startedAt = Date.now(); }
     save(); sfx.tap(); haptic('select');
@@ -591,33 +592,39 @@
 
   // ---------- Голос: диктовка в текст (где браузер умеет) ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const dict = { on: false, r: null, base: '' };
-  function startDict() {
+  const dict = { on: false, r: null, base: '', btn: '#btn-dict', label: '#dict-label' };
+  // поле карточки по умолчанию; для запроса – своё поле и своя кнопка
+  function startDict(ta, onText, btn, label) {
     if (!SR || rec.mr) return;
     const r = new SR();
     r.lang = 'ru-RU'; r.continuous = true; r.interimResults = true;
-    const ta = $('#card-note');
+    ta = ta || $('#card-note');
+    onText = onText || ((v) => { if (S.pending) { S.pending.note = v; save(); updateDone(); } });
+    dict.btn = btn || '#btn-dict'; dict.label = label || '#dict-label';
+    const max = +ta.getAttribute('maxlength') || 1000;
     dict.base = ta.value ? ta.value.replace(/\s*$/, ' ') : '';
     r.onresult = (ev) => {
       let fin = '', mid = '';
       for (let i = 0; i < ev.results.length; i++) (ev.results[i].isFinal ? (fin += ev.results[i][0].transcript) : (mid += ev.results[i][0].transcript));
-      ta.value = (dict.base + fin + mid).slice(0, 1000);
-      if (S.pending) { S.pending.note = ta.value; save(); updateDone(); }
+      ta.value = (dict.base + fin + mid).slice(0, max);
+      onText(ta.value);
     };
     r.onerror = (ev) => { if (ev.error === 'not-allowed') toast('Нет доступа к микрофону'); stopDict(); };
     r.onend = () => { if (dict.on) stopDict(); };
     try { r.start(); } catch (e) { return; }
     dict.on = true; dict.r = r;
-    $('#btn-dict').classList.add('on'); $('#dict-label').textContent = 'Стоп';
+    $(dict.btn).classList.add('on'); $(dict.label).textContent = 'Стоп';
   }
   function stopDict() {
     dict.on = false;
     try { dict.r && dict.r.stop(); } catch (e) {}
     dict.r = null;
-    $('#btn-dict').classList.remove('on'); $('#dict-label').textContent = 'Надиктовать';
+    $(dict.btn).classList.remove('on'); $(dict.label).textContent = 'Надиктовать';
   }
   $('#btn-dict').hidden = !SR;
   $('#btn-dict').onclick = () => (dict.on ? stopDict() : startDict());
+  $('#btn-zdict').hidden = !SR;
+  $('#btn-zdict').onclick = () => (dict.on ? stopDict() : startDict($('#zapros'), (v) => { S.zapros = v; save(); zaprosCheck(); }, '#btn-zdict', '#zdict-label'));
 
   // ---------- Карточка ----------
   const flip = $('#card-flip');
@@ -994,11 +1001,17 @@
     }
   }
   $('#btn-sent-again').onclick = () => newGame(true);
+  // назад в бот: внутри Telegram мини-приложение закрывается и открывается чат с ботом
+  $('#btn-sent-bot').onclick = () => {
+    if (tg && tg.initData) { try { tg.close(); return; } catch (e) {} }
+    location.href = 'https://t.me/notrewpo_bot';
+  };
   function showSent() {
     show('s-sent');
     $('#sent-h').textContent = 'Готово! Твои ответы у Юли 🤍';
-    $('#sent-sub').textContent = 'Возвращайся в чат с ботом – там я написала, что дальше';
+    $('#sent-sub').textContent = 'Нажми кнопку – результаты и что дальше ждут тебя в чате с ботом';
     $('#sent-sub').hidden = false;
+    $('#btn-sent-bot').hidden = false;
   }
 
   // ---------- «Сама»: финал и предложения ----------
