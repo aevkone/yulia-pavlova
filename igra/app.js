@@ -424,6 +424,7 @@
     $('#turn-name').textContent = me ? me.name : '';
     $('#turn-label').textContent = inWarmup(me) ? 'Разогрев · ходит' : (solo() ? 'Твой ход' : 'Ходит');
     $('#dice-hint').textContent = 'Нажми на кубик';
+    $('#dice-hint').classList.add('call');
     $('#dice-btn').classList.add('wait');
     renderQueue(); renderTokens();
   }
@@ -454,6 +455,7 @@
     const scene = $('#dice-btn');
     scene.classList.remove('wait'); scene.classList.add('busy');
     $('#dice-hint').textContent = '';
+    $('#dice-hint').classList.remove('call');
     bump(scene, 'windup');
     await sleep(reduced ? 0 : 110);
     haptic('medium'); sfx.roll();
