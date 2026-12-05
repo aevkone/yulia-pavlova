@@ -721,6 +721,10 @@
     sfx.done();
     $('#card-layer').hidden = true;
     flip.classList.remove('open');
+    // после клавиатуры телефон оставляет страницу сдвинутой – возвращаем поле на экран
+    if (document.activeElement) document.activeElement.blur();
+    const top = () => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; };
+    top(); setTimeout(top, 120); setTimeout(top, 400);
     if (soloDone()) { save(); finishSolo(); return; }
     nextTurn();
   };
