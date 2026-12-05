@@ -266,7 +266,7 @@
       : 'Впиши имена в том порядке, в котором будете ходить. Телефон передаётся по кругу.';
     $('#add-name').placeholder = one ? 'Твоё имя' : 'Имя участницы';
     $('#consent-text').innerHTML = one
-      ? 'Я согласна на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Ответы хранятся на моём телефоне, Юле уходят, только если я сама их отправлю.'
+      ? 'Я согласен(на) на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Ответы хранятся на моём телефоне, Юле уходят, только если я сама их отправлю.'
       : 'Все участницы согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена, ответы и голосовые хранятся только на этом телефоне.';
     const ol = $('#players');
     ol.innerHTML = '';
