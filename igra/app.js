@@ -49,8 +49,8 @@
   const OLD_ANSWERS = { no: 'Точно нет', mid: 'И да, и нет', yes: 'Точно да' };   // только для игр до v3
   // Сильные слова – подсказка Юле, где может болеть. Не диагноз.
   const PAIN = ['боюсь', 'страх', 'страш', 'не могу', 'не умею', 'не получается', 'устал', 'обид', 'одино', 'винов', 'вина ', 'стыд',
-    'нельзя', 'должна', 'не хватает', 'тревог', 'злюсь', 'злост', 'ревну', 'контрол', 'терплю', 'терпе', 'не замеча', 'не слыш',
-    'не цен', 'боль', 'плач', 'плак', 'сил нет', 'нет сил', 'никто', 'никогда', 'одна ', 'бросил', 'предал', 'потерял', 'сложно', 'трудно', 'не нужна'];
+    'нельзя', 'должна', 'должен', 'не хватает', 'тревог', 'злюсь', 'злост', 'ревну', 'контрол', 'терплю', 'терпе', 'не замеча', 'не слыш',
+    'не цен', 'боль', 'плач', 'плак', 'сил нет', 'нет сил', 'никто', 'никогда', 'одна ', 'один ', 'бросил', 'предал', 'потерял', 'сложно', 'трудно', 'не нужна', 'не нужен'];
 
   // Поле: 22 клетки по периметру сетки 6×7, по часовой от левого верхнего угла
   const CELLS = [];
@@ -259,15 +259,15 @@
   const initial = (name) => (name.trim()[0] || '?').toUpperCase();
   function renderPlayers() {
     const one = solo();
-    $('#setup-label').textContent = one ? 'Игра-знакомство · сама' : 'Игра-знакомство · с Юлей';
+    $('#setup-label').textContent = one ? 'Игра-знакомство · самостоятельно' : 'Игра-знакомство · с Юлей';
     $('#setup-h').textContent = one ? 'Как тебя зовут?' : 'Кто сегодня играет?';
     $('#setup-sub').textContent = one
       ? 'Семь карточек, по одной на каждую тему. Отвечай текстом или голосом, как удобнее. В конце сможешь отправить ответы Юле на разбор.'
       : 'Впиши имена в том порядке, в котором будете ходить. Телефон передаётся по кругу.';
-    $('#add-name').placeholder = one ? 'Твоё имя' : 'Имя участницы';
+    $('#add-name').placeholder = one ? 'Твоё имя' : 'Имя участника';
     $('#consent-text').innerHTML = one
-      ? 'Я согласен(на) на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Ответы хранятся на моём телефоне, Юле уходят, только если я сама их отправлю.'
-      : 'Все участницы согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена, ответы и голосовые хранятся только на этом телефоне.';
+      ? 'Я согласен(на) на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Ответы хранятся на моём телефоне, Юле уходят, только если я их отправлю.'
+      : 'Все участники согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена, ответы и голосовые хранятся только на этом телефоне.';
     const ol = $('#players');
     ol.innerHTML = '';
     S.players.forEach((p, i) => {
@@ -298,7 +298,7 @@
     const inp = $('#add-name');
     const name = inp.value.trim().replace(/\s+/g, ' ');
     if (!name) return;
-    if (S.players.length >= (solo() ? 1 : 10)) { toast(solo() ? 'Здесь играешь одна' : 'Не больше 10 участниц'); return; }
+    if (S.players.length >= (solo() ? 1 : 10)) { toast(solo() ? 'В этом режиме играет один человек' : 'Не больше 10 участников'); return; }
     const used = new Set(S.players.map((p) => p.color));
     const color = TOKEN_COLORS.find((c) => !used.has(c)) || TOKEN_COLORS[S.players.length % TOKEN_COLORS.length];
     const id = 'p' + (++S.uid);
@@ -329,7 +329,7 @@
   function zaprosCheck() {
     const need = solo() && !(S.zapros || '').trim();
     $('#btn-rules-go').disabled = need;
-    $('#btn-rules-go').textContent = need ? 'Впиши свой запрос' : (solo() ? 'Спасибо, что поделилась. Начинаем' : 'Понятно, начинаем');
+    $('#btn-rules-go').textContent = need ? 'Впиши свой запрос' : (solo() ? 'Спасибо, что делишься. Начинаем' : 'Понятно, начинаем');
   }
   $('#zapros').oninput = (e) => { S.zapros = e.target.value; save(); zaprosCheck(); };
   $('#btn-rules-go').onclick = () => {
@@ -644,7 +644,7 @@
     $('#card-hint').textContent = solo()
       ? 'Постарайся ответить максимально развёрнуто: чем подробнее ответ, тем точнее Юля разберёт твою ситуацию. ' + (SR ? 'Напиши или надиктуй.' : 'Напиши – или надиктуй микрофоном на клавиатуре.')
       : 'Продолжи фразу вслух и расскажи, почему она тебе выпала. Ответ можно записать голосом или парой слов.';
-    $('#card-note').placeholder = solo() ? 'Мой ответ…' : 'Что ответила – коротко, по желанию';
+    $('#card-note').placeholder = solo() ? 'Мой ответ…' : 'Ответ – коротко, по желанию';
     $('#card-note').value = pd.note || '';
     $('#btn-done').textContent = solo() && S.history.length + 1 >= SOLO_TOTAL ? 'Готово' : 'Дальше';
     renderVoice();
@@ -726,6 +726,13 @@
     const top = () => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; };
     top(); setTimeout(top, 120); setTimeout(top, 400);
     if (soloDone()) { save(); finishSolo(); return; }
+    if (solo()) {
+      const got = S.history.filter((h) => h.theme === pd.theme).length;
+      const need = SOLO_QUOTA[pd.theme] || 1;
+      const left = SOLO_TOTAL - S.history.length;
+      themeDone(got >= need ? `✓ ${THEME_SHORT[pd.theme]} – закрыто` : `✓ ${THEME_SHORT[pd.theme]} – ещё одна карточка впереди`,
+        `Идём дальше · осталось ${left} из ${SOLO_TOTAL}`);
+    }
     nextTurn();
   };
   function nextTurn() {
@@ -833,7 +840,7 @@
     d.innerHTML = `<div class="person-head"><span class="token-i" style="background:${p.color}"></span><span class="name"></span><span class="cnt">${items.length} карт.</span></div>`;
     d.querySelector('.token-i').textContent = initial(p.name);
     d.querySelector('.name').textContent = p.name;
-    if (!items.length) { const e = document.createElement('p'); e.className = 'focus'; e.textContent = 'Ещё не ходила'; d.appendChild(e); return d; }
+    if (!items.length) { const e = document.createElement('p'); e.className = 'focus'; e.textContent = 'Ещё нет ходов'; d.appendChild(e); return d; }
     const rep = document.createElement('div'); rep.className = 'report';
     const f = focusThemes(items);
     const pq = painQuotes(items);
@@ -904,7 +911,7 @@
     return lines;
   }
   function summaryText(players, history, ts) {
-    const lines = [`Отчёт игры-знакомства, ${fmtDate(ts)}`, `Участниц: ${players.length}, карточек: ${history.length}`, ''];
+    const lines = [`Отчёт игры-знакомства, ${fmtDate(ts)}`, `Участников: ${players.length}, карточек: ${history.length}`, ''];
     grouped(players, history).forEach(({ p, items }) => {
       if (!items.length) return;
       lines.push(`— ${p.name}`);
@@ -1027,7 +1034,7 @@
     $('#offer-h').textContent = me.name ? `${me.name}, спасибо за честность` : 'Спасибо за честность';
     const f = focusThemes(S.history);
     $('#offer-focus').textContent = f.length
-      ? `Больше всего ты сказала про: ${f.join(', ').toLowerCase()}. За такими ответами обычно стоит то, что давно просит внимания.`
+      ? `Больше всего в твоих ответах про: ${f.join(', ').toLowerCase()}. За такими ответами обычно стоит то, что давно просит внимания.`
       : 'Ответы сохранены на твоём телефоне. Отправь их Юле, и она подскажет, что за ними стоит.';
     for (const k of Object.keys(OFFERS)) {
       const el = document.querySelector(`[data-offer="${k}"] .price`);
@@ -1038,7 +1045,7 @@
   function offerText(kind) {
     const me = S.players[0] || { name: '' };
     const o = OFFERS[kind];
-    const lines = [`Здравствуйте, Юля! Я ${me.name || '…'}, прошла игру-знакомство на сайте и хочу ${o.ask}.`];
+    const lines = [`Здравствуйте, Юля! Это ${me.name || '…'}, после игры на сайте хочу ${o.ask}.`];
     if ((S.zapros || '').trim()) lines.push('', 'Мой запрос: ' + S.zapros.trim());
     lines.push('', 'Мои ответы:', ...answersText(S.history));
     if (voiceCount(S.history)) lines.push('', 'Часть ответов у меня голосом – пришлю следом.');
@@ -1063,6 +1070,14 @@
 
   // ---------- Тост ----------
   let tt;
+  // крупная плашка «Тема закрыта» над полем
+  let tdT;
+  function themeDone(title, sub) {
+    const el = $('#theme-done');
+    el.querySelector('b').textContent = title; el.querySelector('span').textContent = sub;
+    el.hidden = false; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    clearTimeout(tdT); tdT = setTimeout(() => { el.classList.remove('on'); setTimeout(() => { el.hidden = true; }, 300); }, 2600);
+  }
   function toast(msg) {
     const t = $('#toast');
     t.textContent = msg; t.classList.add('on');

@@ -8,7 +8,7 @@
 <title>Игра-знакомство · Юлия Павлова</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <div id="app">
@@ -24,18 +24,18 @@
       <p class="muted">Карточки с началом фраз про отношения, деньги, работу, семью, тело и уверенность. Отвечаешь быстро – и становится видно, что на самом деле волнует.</p>
       <div class="modes">
         <button class="mode-card" data-mode="solo">
-          <b>Пройти самой</b>
+          <b>Пройти самостоятельно</b>
           <span>7 карточек, ответы текстом или голосом. В конце можно отправить их Юле на разбор.</span>
         </button>
         <button class="mode-card" data-mode="yulia">
           <b>Играем с Юлей</b>
-          <span>Встреча или эфир: один телефон по кругу, после игры у Юли отчёт по каждой.</span>
+          <span>Встреча или эфир: один телефон по кругу, после игры у Юли отчёт по каждому участнику.</span>
         </button>
       </div>
     </div>
   </section>
 
-  <!-- Экран 1: участницы -->
+  <!-- Экран 1: участники -->
   <section class="screen" id="s-setup" hidden>
     <header class="top">
       <span class="logo"><img src="../favicon.svg" width="30" height="30" alt=""><span>Юлия Павлова<i class="dot"></i></span></span>
@@ -47,14 +47,14 @@
       <h1 id="setup-h">Кто сегодня играет?</h1>
       <p class="muted" id="setup-sub">Впиши имена в том порядке, в котором будете ходить. Телефон передаётся по кругу.</p>
       <form id="add-form" class="add" autocomplete="off">
-        <input id="add-name" maxlength="20" placeholder="Имя участницы" enterkeyhint="done">
+        <input id="add-name" maxlength="20" placeholder="Имя участника" enterkeyhint="done">
         <button class="pill accent" type="submit" aria-label="Добавить">✓</button>
       </form>
       <ol id="players" class="players"></ol>
       <label class="consent" id="consent-row">
         <input type="checkbox" id="opt-consent">
         <i class="box" aria-hidden="true"></i>
-        <span id="consent-text">Все участницы согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена и ответы хранятся только на этом телефоне.</span>
+        <span id="consent-text">Все участники согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена и ответы хранятся только на этом телефоне.</span>
       </label>
       <div class="setup-actions">
         <button id="btn-start" class="pill accent wide" disabled>Начать игру</button>
@@ -92,21 +92,21 @@
       <h1>Здесь безопасно</h1>
       <ul class="rules-list" id="rules-list-solo">
         <li><b>Ты делаешь это для себя.</b> Здесь нет правильных и неправильных ответов.</li>
-        <li><b>Будь максимально откровенной и честной.</b> Говори то, что чувствуешь в моменте, – так становится видно, что на самом деле мешает.</li>
+        <li><b>Говори максимально откровенно и честно.</b> То, что чувствуешь в моменте, – так становится видно, что на самом деле мешает.</li>
         <li><b>На каждую карточку – 1 минута.</b> Отвечай сразу, не обдумывай и не затягивай.</li>
         <li><b>Отвечай развёрнуто.</b> Чем подробнее ответ, тем точнее разбор.</li>
         <li><b>Твои ответы увидит только Юля.</b></li>
       </ul>
       <label class="zapros" id="zapros-box" hidden>
         <span class="zapros-h">Мой запрос</span>
-        <span class="zapros-sub">С чем ты пришла? Что хочешь понять или решить – своими словами. Так Юля увидит твои ответы через твой вопрос.</span>
+        <span class="zapros-sub">Что тебя сюда привело? Что хочешь понять или решить – своими словами. Так Юля увидит твои ответы через твой вопрос.</span>
         <textarea id="zapros" rows="3" maxlength="600" placeholder="Например: не понимаю, почему отношения повторяются по одному сценарию"></textarea>
         <span class="voice"><button class="vbtn" id="btn-zdict" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg><span id="zdict-label">Надиктовать</span></button></span>
       </label>
       <ul class="rules-list" id="rules-list-yulia" hidden>
         <li><b>Всё, что здесь звучит, остаётся между нами.</b></li>
         <li><b>Ты делаешь это для себя.</b> Здесь нет правильных и неправильных ответов.</li>
-        <li><b>Будь максимально откровенной и честной.</b> Говори то, что чувствуешь в моменте.</li>
+        <li><b>Говори максимально откровенно и честно.</b> То, что чувствуешь в моменте.</li>
         <li><b>На один вопрос – 1 минута.</b> Отвечай сразу и не затягивай.</li>
       </ul>
       <div class="setup-actions">
@@ -144,6 +144,7 @@
       </div>
     </div>
     <ul class="legend" id="legend"></ul>
+    <div class="theme-done" id="theme-done" hidden aria-live="polite"><b></b><span></span></div>
   </section>
 
   <!-- Экран 3: итоги -->
@@ -251,7 +252,7 @@
     <div class="sheet">
       <button class="sheet-item" data-act="summary" data-only="yulia">Отчёт для Юли</button>
       <button class="sheet-item" data-act="skip" data-only="yulia">Пропустить ход</button>
-      <button class="sheet-item" data-act="players" data-only="yulia">Изменить участниц</button>
+      <button class="sheet-item" data-act="players" data-only="yulia">Изменить участников</button>
       <button class="sheet-item" data-act="mode">Другой режим</button>
       <button class="sheet-item" data-act="sound" id="menu-sound">Звук: включён</button>
       <button class="sheet-item danger" data-act="new">Начать заново</button>
@@ -262,6 +263,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="cards.js?v=8"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
