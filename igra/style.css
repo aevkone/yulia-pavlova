@@ -9,6 +9,7 @@
   --f:'Geist',system-ui,sans-serif;--mono:'Geist Mono',ui-monospace,monospace;
   --ease:cubic-bezier(.16,1,.3,1);
   --safe-b:env(safe-area-inset-bottom,0px);
+  --overlay-side:max(16px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
   --safe-t:max(env(safe-area-inset-top,0px), calc(var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)));
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -120,23 +121,35 @@ h1{font-size:34px;line-height:1.08;font-weight:500;letter-spacing:-.04em;margin:
 
 /* Слои */
 .layer{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(6,6,5,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:fade 240ms ease}
-.card-flip{width:100%;max-width:420px;position:relative;perspective:1200px}
+#card-layer{
+  --card-inset-top:max(16px,var(--safe-t));
+  --card-inset-bottom:max(16px,var(--safe-b));
+  top:var(--card-viewport-top,0px);bottom:auto;height:var(--card-viewport-height,100dvh);
+  padding:var(--card-inset-top) var(--overlay-side) var(--card-inset-bottom);
+}
+.card-flip{width:100%;min-width:0;max-width:420px;position:relative;perspective:1200px}
 .card{border-radius:28px;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform 700ms var(--ease)}
 .card.back{position:absolute;inset:0;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;transform:rotateY(0)}
 .back-mark{font-size:84px;font-weight:500;letter-spacing:-.06em;display:inline-flex;align-items:flex-end}
 .back-mark .dot{width:18px;height:18px;margin:0 0 20px 3px}
-.card.front{background:var(--off);color:#121211;padding:22px 20px 18px;transform:rotateY(180deg);display:flex;flex-direction:column;max-height:calc(100dvh - 32px);overflow:auto}
+.card.front{background:var(--off);color:#121211;padding:22px 20px 18px;transform:rotateY(180deg);display:flex;flex-direction:column;max-height:calc(var(--card-viewport-height,100dvh) - var(--card-inset-top) - var(--card-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
+.card.front > *{flex-shrink:0}
+.card.front .card-head{flex-wrap:wrap}
 .card-flip.open .back{transform:rotateY(-180deg)}
 .card-flip.open .front{transform:rotateY(0)}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .chip svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:999px;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#121211}
-.card-who{font-size:13px;color:var(--gray)}
+.card-who{font-size:13px;color:var(--gray);min-width:0;overflow-wrap:anywhere}
+.card-head .chip{flex-shrink:1;min-width:0;height:auto;min-height:30px}
+.card-head .chip span{overflow-wrap:anywhere}
 .phrase{font-size:29px;line-height:1.14;font-weight:500;letter-spacing:-.035em;margin:26px 0 14px;text-wrap:balance}
 .card-hint{font-size:14px;color:var(--gray);margin-bottom:20px}
-#card-note{margin-top:0;width:100%;border-radius:14px;background:#fff;padding:12px 14px;font-size:14px;resize:none;color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.1)}
+/* Keep text fields at 16px so iOS does not zoom when the keyboard opens. */
+#card-note{margin-top:0;width:100%;border-radius:14px;background:#fff;padding:12px 14px;font-size:16px;resize:none;color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.1)}
 #card-note::placeholder{color:#A29C94}
-.card-actions{display:grid;grid-template-columns:auto 1fr;gap:8px;margin-top:14px}
+.card-actions{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin-top:14px}
+.card-actions .pill{min-width:0;padding-inline:clamp(12px,4vw,24px)}
 .card .pill.ghost{color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.16)}
 
 .sheet-layer{align-items:flex-end;padding:0}
@@ -214,9 +227,9 @@ h1{font-size:34px;line-height:1.08;font-weight:500;letter-spacing:-.04em;margin:
 .mode-card[data-mode=solo]{background:var(--off);color:#121211;box-shadow:none}
 .mode-card[data-mode=solo] span{color:#5a5650}
 .legend li.done{opacity:.4;text-decoration:line-through;text-decoration-thickness:2px}
-.theme-done{position:fixed;left:50%;top:38%;z-index:60;transform:translate(-50%,-50%) scale(.9);opacity:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 26px;border-radius:22px;background:rgba(18,18,17,.94);border:2px solid var(--accent);box-shadow:0 12px 40px rgba(0,0,0,.45);text-align:center;transition:opacity 260ms,transform 260ms var(--ease)}
+.theme-done{position:fixed;left:50%;top:38%;z-index:60;width:max-content;max-width:min(420px,calc(100% - var(--overlay-side) - var(--overlay-side)));overflow-wrap:anywhere;transform:translate(-50%,-50%) scale(.9);opacity:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 26px;border-radius:22px;background:rgba(18,18,17,.94);border:2px solid var(--accent);box-shadow:0 12px 40px rgba(0,0,0,.45);text-align:center;transition:opacity 260ms,transform 260ms var(--ease)}
 .theme-done.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
-.theme-done b{white-space:nowrap;font-size:21px;font-weight:600;color:var(--accent)}
+.theme-done b{font-size:clamp(17px,5vw,21px);line-height:1.25;font-weight:600;color:var(--accent);text-wrap:balance}
 .theme-done span{font-size:15px;color:var(--off)}
 body[data-mode=solo] .q.on{font-family:var(--mono);font-size:12px;letter-spacing:.06em;padding:0 14px}
 .voice{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
@@ -262,7 +275,7 @@ body[data-mode=solo] .q.on{font-family:var(--mono);font-size:12px;letter-spacing
 .zapros{display:flex;flex-direction:column;gap:6px;margin-top:18px;background:var(--panel);border-radius:18px;padding:14px 16px;border:2px solid var(--accent);box-shadow:0 0 0 4px rgba(217,113,79,.14)}
 .zapros-h{font-size:17px;font-weight:600;color:var(--accent)}
 .zapros-sub{font-size:13px;line-height:1.45;color:var(--gray-d)}
-#zapros{margin-top:6px;width:100%;border-radius:14px;background:#fff;padding:12px 14px;font-size:14px;resize:none;color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.1)}
+#zapros{margin-top:6px;width:100%;border-radius:14px;background:#fff;padding:12px 14px;font-size:16px;resize:none;color:#121211;box-shadow:inset 0 0 0 1px rgba(18,18,17,.1)}
 #zapros::placeholder{color:#A29C94}
 .zapros .voice{margin-top:4px}
 .card-timer{display:flex;align-items:center;gap:8px;margin-top:14px;font-family:var(--mono);font-size:13px;color:#3a3733}

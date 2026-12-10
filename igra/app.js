@@ -629,7 +629,21 @@
   $('#btn-zdict').onclick = () => (dict.on ? stopDict() : startDict($('#zapros'), (v) => { S.zapros = v; save(); zaprosCheck(); }, '#btn-zdict', '#zdict-label'));
 
   // ---------- Карточка ----------
+  const cardLayer = $('#card-layer');
   const flip = $('#card-flip');
+  const cardViewport = window.visualViewport;
+
+  // On iOS the keyboard resizes and can pan the visual viewport, not the layout viewport.
+  function syncCardViewport() {
+    if (!cardViewport || cardLayer.hidden) return;
+    cardLayer.style.setProperty('--card-viewport-height', `${cardViewport.height}px`);
+    cardLayer.style.setProperty('--card-viewport-top', `${cardViewport.offsetTop}px`);
+  }
+  if (cardViewport) {
+    cardViewport.addEventListener('resize', syncCardViewport);
+    cardViewport.addEventListener('scroll', syncCardViewport);
+  }
+
   function fillCard() {
     const pd = S.pending;
     const me = S.players.find((x) => x.id === pd.pid);
@@ -650,6 +664,7 @@
     renderVoice();
     updateDone();
     startTimer();
+    $('#card-front').scrollTop = 0;
   }
   // «Сама»: «Дальше» – только когда есть ответ (текст, голосовое или идёт запись)
   const hasAnswer = (pd) => !!(pd && ((pd.note || '').trim() || (!solo() && (pd.voice || rec.mr))));
@@ -680,9 +695,10 @@
     timerId = setInterval(tick, 500);
   }
   async function openCard(instant) {
-    fillCard();
-    $('#card-layer').hidden = false;
     flip.classList.remove('open');
+    cardLayer.hidden = false;
+    syncCardViewport();
+    fillCard();
     if (instant || reduced) { flip.classList.add('open'); focusCard(); return; }
     await sleep(380);
     flip.classList.add('open');
@@ -719,7 +735,7 @@
     });
     S.pending = null;
     sfx.done();
-    $('#card-layer').hidden = true;
+    cardLayer.hidden = true;
     flip.classList.remove('open');
     // после клавиатуры телефон оставляет страницу сдвинутой – возвращаем поле на экран
     if (document.activeElement) document.activeElement.blur();
