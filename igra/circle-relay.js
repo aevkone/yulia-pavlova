@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const base = 'https://pavlova-circle-link.antonivaleriya.chatgpt.site/v1';
+  const base = 'https://pavlovajulia.ru/circle-link/index.php';
   const cryptoAPI = window.crypto?.subtle;
   const bytes = (text) => new TextEncoder().encode(text);
   const hex = (data) =>
@@ -122,7 +122,8 @@
     }
     if (host) {
       epoch = pub;
-      await request('open', { pub, proof: await proof(pub) });
+      const opened = await request('open', { pub, proof: await proof(pub) });
+      if (opened.ok !== true) throw new Error('registration');
       lastRenew = Date.now();
     } else {
       const data = await request('lookup');
@@ -169,7 +170,7 @@
           for (const c of channels.values()) if (Date.now() - c.last > 55000) c.close();
         } catch (e) {
           if (closed) return;
-          if (++errors >= 3 || e.message === 'relay-409') {
+          if (++errors >= 3 || e.message === 'relay-409' || e.message === 'relay-404') {
             onFailure();
             return;
           }

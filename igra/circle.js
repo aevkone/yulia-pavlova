@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname);
+    location.replace(location.pathname + '?v=4');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -163,7 +163,7 @@
       (invite
         ? ''
         : '<label>Код встречи<input id="code" required maxlength="12" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label>') +
-      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Если прямой связи нет, игра передаст данные в зашифрованном виде через резервный сервис. Она сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
+      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Игра передаёт данные в зашифрованном виде через сайт Юлии или напрямую. Ведущая сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
       button('enterBtn', 'Войти в круг') +
       '</form>';
     if (form) {
@@ -249,13 +249,13 @@
     $('#network-text').textContent = message;
     $('#retry').hidden = !allowRetry;
   }
-  // Guests try the direct link first. A failed attempt can never replace a newer session.
+  // Show the invitation only after the mailbox confirms registration.
   let generation = 0,
     backup,
     registering = false,
     hostRetry,
     backupRetry,
-    directRetry;
+    serviceError = false;
   function showOnline() {
     online = true;
     hideNetwork();
@@ -263,11 +263,15 @@
   }
   function hostState() {
     if (!running) return;
-    const ready = !!backup || !!(peer?.open && !peer.disconnected);
-    if (ready) showOnline();
-    else if (![...links.values()].some((c) => c.open)) {
-      status('Подключение…');
-      networkNotice('Открываем встречу. При потере связи подключение повторится автоматически.');
+    if (backup) showOnline();
+    else {
+      status(serviceError ? 'Нет связи с сайтом' : 'Подключение…');
+      networkNotice(
+        serviceError
+          ? 'Нет связи с сайтом Юлии. Попробуй другую сеть или сыграйте на одном телефоне. Когда связь появится, QR-код откроется автоматически.'
+          : 'Открываем встречу на сайте Юлии…',
+        serviceError,
+      );
     }
     if (room.phase === 'lobby') render(snapshot(me));
   }
@@ -276,11 +280,11 @@
     backup = null;
     clearTimeout(backupRetry);
     clearTimeout(hostRetry);
-    clearTimeout(directRetry);
+
     old?.stop();
   }
   async function registerHost() {
-    if (!running || backup || registering || !window.circleRelay || !crypto.subtle) return;
+    if (!running || backup || registering) return;
     registering = true;
     clearTimeout(backupRetry);
     let channel;
@@ -289,6 +293,7 @@
       backup = null;
       channel?.stop();
       if (!running) return;
+      serviceError = true;
       hostState();
       backupRetry = setTimeout(registerHost, 5500);
     };
@@ -303,6 +308,7 @@
         channel.stop();
         return;
       }
+      serviceError = false;
       backup = channel;
       hostState();
     } catch {
@@ -381,18 +387,23 @@
     old?.destroy();
     online = false;
   }
-  function retryGuest(id) {
+  function retryGuest(id, reason = '') {
     if (id !== generation || !running) return;
     closeGuest();
     const waiting = navigator.onLine === false,
-      automatic = !waiting && attempts < 3;
-    status(waiting ? 'Нет сети' : automatic ? 'Повторяем вход…' : 'Связь прервалась');
+      automatic = !waiting && attempts < 2 && reason !== 'relay-404';
+    status(waiting ? 'Нет сети' : automatic ? 'Повторяем вход…' : 'Не удалось войти');
     networkNotice(
       waiting
         ? 'Подключение возобновится, когда появится интернет.'
         : automatic
           ? 'Соединяемся ещё раз…'
-          : 'Связь прервалась. Можно повторить вход без заполнения формы.',
+          : reason === 'relay-404'
+            ? 'Встреча не найдена. Отсканируй новый QR-код или открой свежее приглашение.'
+            : reason === 'timeout'
+              ? 'Встреча пока не отвечает. Нажми «Подключиться снова». Вводить данные повторно не нужно.'
+              : 'Нет связи с сайтом Юлии. Переключись между Wi-Fi и мобильным интернетом и нажми «Подключиться снова».',
+      !automatic && !waiting,
     );
     if (automatic) retry = setTimeout(connect, attempts * 1600);
   }
@@ -453,64 +464,58 @@
       retryGuest(id);
       return;
     }
-    let switching = false;
-    async function useBackup() {
-      if (id !== generation || !running || switching) return;
-      switching = true;
+    // The host has confirmed its mailbox before issuing the QR. Use it first.
+    // A generation guard prevents an old timeout or connection stealing the new seat.
+    let direct = false;
+    async function tryDirect(reason = 'network') {
+      if (id !== generation || direct || !running) return;
+      direct = true;
       clearTimeout(watchdog);
-      const old = peer;
       link = null;
-      peer = null;
       online = false;
-      old?.destroy();
-      if (!window.circleRelay || !crypto.subtle) {
-        retryGuest(id);
+      stopBackup();
+      if (!window.Peer || !window.RTCPeerConnection || !crypto.subtle || reason === 'relay-404') {
+        retryGuest(id, reason);
         return;
       }
-      status('Входим в круг…');
-      watchdog = setTimeout(() => retryGuest(id), 23000);
+      status('Пробуем напрямую…');
+      const failed = () => retryGuest(id, reason);
+      watchdog = setTimeout(failed, 7200);
       try {
-        const session = await window.circleRelay({ code, onFailure: () => retryGuest(id) });
-        if (id !== generation || !running) {
-          session.stop();
-          return;
-        }
-        backup = session;
-        attachGuest(backup.guest, id, () => retryGuest(id));
+        const name = await peerName();
+        if (id !== generation || !running) return;
+        const p = (peer = new Peer('guest-' + token(), { secure: true, port: 443 }));
+        const lost = () => {
+          if (!online || !link?.open) failed();
+        };
+        p.on('error', lost);
+        p.on('disconnected', lost);
+        p.on('close', lost);
+        p.on('open', () => {
+          if (id !== generation || !running || link?.open) return;
+          try {
+            const conn = p.connect(name, { reliable: true, serialization: 'json' });
+            if (!conn) return failed();
+            attachGuest(conn, id, failed);
+          } catch {
+            failed();
+          }
+        });
       } catch {
-        retryGuest(id);
+        failed();
       }
     }
-    if (!window.Peer || !window.RTCPeerConnection || !crypto.subtle) {
-      useBackup();
-      return;
-    }
-    watchdog = setTimeout(useBackup, 5000);
+    watchdog = setTimeout(() => tryDirect('timeout'), 18000);
     try {
-      const name = await peerName();
-      if (id !== generation || switching) return;
-      const p = (peer = new Peer('guest-' + token(), { secure: true, port: 443 }));
-      const failed = () => {
-        if (!online || !link?.open) useBackup();
-      };
-      p.on('error', failed);
-      p.on('disconnected', failed);
-      p.on('close', failed);
-      p.on('open', () => {
-        if (id !== generation || switching || !running || link?.open) return;
-        try {
-          const conn = p.connect(name, { reliable: true, serialization: 'json' });
-          if (!conn) {
-            useBackup();
-            return;
-          }
-          attachGuest(conn, id, useBackup);
-        } catch {
-          useBackup();
-        }
-      });
-    } catch {
-      useBackup();
+      const session = await window.circleRelay({ code, onFailure: () => tryDirect() });
+      if (id !== generation || direct || !running) {
+        session.stop();
+        return;
+      }
+      backup = session;
+      attachGuest(session.guest, id, () => tryDirect());
+    } catch (e) {
+      tryDirect(e.message);
     }
   }
   function acceptGuest(conn) {
@@ -786,9 +791,9 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=3#' + code;
+        const url = location.origin + location.pathname + '?v=4#' + code;
         let invite = '';
-        if (host && (backup || (peer?.open && !peer.disconnected))) {
+        if (host && backup) {
           const qr = qrcode(0, 'M');
           qr.addData(url);
           qr.make();
