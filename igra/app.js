@@ -201,8 +201,15 @@
   }
   function useMode(m) {
     MODE = m === 'solo' ? 'solo' : 'yulia';
-    KEY = MODE_KEY[MODE]; BAK = KEY + '.bak';
+    // Отдельные сохранения для контактов бота и обычной игры на сайте.
+    KEY = MODE_KEY[MODE];
+    if (solo() && botReady()) KEY += ':' + CID;
+    BAK = KEY + '.bak';
     S = load() || fresh();
+    if (solo() && botReady() && S.botSentAt && attempt > (S.botAttempt || 0)) {
+      // Очередной номер теста выдаёт бот. Право принять ответы проверяется в ChatPlace.
+      S = fresh();
+    }
     S.mode = MODE;
     S.warmup = false;
     document.body.dataset.mode = MODE;
@@ -268,6 +275,10 @@
     $('#consent-text').innerHTML = one
       ? 'Я согласен(на) на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Ответы хранятся на моём телефоне, Юле уходят, только если я их отправлю.'
       : 'Все участники согласны на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. Имена, ответы и голосовые хранятся только на этом телефоне.';
+    if (one && botReady()) {
+      $('#setup-sub').textContent = 'Семь карточек. Игру можно пройти один раз. Если прервёшься, вернись по той же ссылке на этом устройстве.';
+      $('#consent-text').innerHTML = 'Я согласен(на) на <a href="../soglasie.html" target="_blank" rel="noopener">обработку персональных данных</a> по <a href="../politika.html" target="_blank" rel="noopener">политике</a>. После седьмой карточки ответы автоматически отправятся Юле и будут использованы для разбора с помощью ИИ.';
+    }
     const ol = $('#players');
     ol.innerHTML = '';
     S.players.forEach((p, i) => {
@@ -430,8 +441,12 @@
   }
 
   function openGame() {
-    // из бота (есть cid) повторное открытие после отправки – сразу новая игра; попыток сколько угодно (лимит – в ChatPlace)
-    if (soloDone()) { if (S.botSentAt && botReady()) { newGame(true); return; } S.botSentAt ? showSent() : openOffer(); return; }
+    if (soloDone()) {
+      if (!botReady()) openOffer();
+      else if (S.botSentAt) showSent();
+      else showRetry();
+      return;
+    }
     show('s-game');
     renderTurn();
     if (S.pending) openCard(true);
@@ -792,9 +807,9 @@
     list.unshift({ at: Date.now(), startedAt: S.startedAt, players: S.players.map((p) => ({ id: p.id, name: p.name, color: p.color })), history: S.history });
     ls.set(ARCH, JSON.stringify(list.slice(0, 10)));
   }
-  async function newGame(quick) {
+  async function newGame() {
     const q = solo() ? 'Пройти заново? Прошлые ответы сотрутся с телефона.' : 'Начать новую игру? Итоги этой игры останутся в «Прошлых играх» на странице итогов.';
-    if (!quick && S.history.length && !(await confirmAsk(q))) return;
+    if (S.history.length && !(await confirmAsk(q))) return;
     archive();
     const keepPlayers = S.players, consent = S.consent, consentAt = S.consentAt;
     S = fresh();
@@ -805,8 +820,6 @@
     save();
     gcVoices();
     $('#card-layer').hidden = true;
-    // «Пройти ещё раз» в «Сама»: имя и согласие уже есть – сразу к правилам
-    if (quick && solo() && S.players.length && S.consent) { openRules(); return; }
     show('s-setup'); renderPlayers();
   }
   // Удаляем голосовые, на которые больше никто не ссылается (ни игра, ни архив)
@@ -1003,6 +1016,7 @@
   const CP = /^[0-9a-f]{40,160}$/.test(QS.get('cp') || '') ? QS.get('cp') : '';
   const CID = /^[0-9a-f-]{36}$/i.test(QS.get('cid') || '') ? QS.get('cid') : '';
   const botReady = () => !!(CP && CID);
+  const attempt = Number.parseInt(QS.get('run'), 10) || 0;
   function botAnswersText() {
     const me = S.players[0] || { name: '' };
     // Первая строка «Имя в игре: …» – отдельно: скрипт разбора её вырезает. Дальше: вопрос строкой, ответ строкой ниже
@@ -1016,20 +1030,32 @@
   async function finishSolo() {
     if (!botReady()) { openOffer(); return; }
     show('s-sent');
+    $('#btn-sent-retry').hidden = true;
+    $('#btn-sent-bot').hidden = true;
     $('#sent-h').textContent = 'Отправляю ответы Юле…';
     $('#sent-sub').hidden = true;
     try {
       const body = new URLSearchParams({ clientId: CID, sid: CID + '-' + (S.startedAt || Date.now()), answers: botAnswersText() });
       // простой запрос без preflight: ответ ChatPlace браузеру не нужен
       await fetch('https://api.chatplace.io/hooks/' + CP, { method: 'POST', mode: 'no-cors', body });
-      S.botSentAt = Date.now(); save();
+      S.botSentAt = Date.now();
+      S.botAttempt = attempt;
+      save();
       haptic('ok'); sfx.done();
       showSent();
     } catch (e) {
-      openOffer();                                         // запасной путь – обычные офферы
+      showRetry();
     }
   }
-  $('#btn-sent-again').onclick = () => newGame(true);
+  function showRetry() {
+    show('s-sent');
+    $('#sent-h').textContent = 'Проверь отправку ответов';
+    $('#sent-sub').textContent = 'Если в чате с ботом нет подтверждения, проверь интернет и отправь эти же ответы ещё раз.';
+    $('#sent-sub').hidden = false;
+    $('#btn-sent-bot').hidden = false;
+    $('#btn-sent-retry').hidden = false;
+  }
+  $('#btn-sent-retry').onclick = finishSolo;
   // назад в бот: внутри Telegram мини-приложение закрывается и открывается чат с ботом
   $('#btn-sent-bot').onclick = () => {
     if (tg && tg.initData) { try { tg.close(); return; } catch (e) {} }
@@ -1037,8 +1063,9 @@
   };
   function showSent() {
     show('s-sent');
-    $('#sent-h').textContent = 'Готово! Твои ответы у Юли 🤍';
-    $('#sent-sub').textContent = 'Нажми кнопку – результаты и что дальше ждут тебя в чате с ботом';
+    $('#btn-sent-retry').hidden = true;
+    $('#sent-h').textContent = 'Семь карточек пройдены 🤍';
+    $('#sent-sub').textContent = 'Вернись в чат с ботом, чтобы проверить получение ответов и узнать результат.';
     $('#sent-sub').hidden = false;
     $('#btn-sent-bot').hidden = false;
   }
