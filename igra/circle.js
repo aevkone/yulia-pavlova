@@ -1,0 +1,795 @@
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s),
+    stage = $('#stage'),
+    support = $('#support');
+  const esc = (x) =>
+    String(x ?? '').replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const clean = (x, n) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
+  const random = (n) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+  const token = () =>
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join(
+      '',
+    );
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const codeOf = (s) => s.toUpperCase().replace(/[-\s]/g, '');
+  const valid = (s) => s.length === 10 && [...s].every((c) => alphabet.includes(c));
+  const button = (id, t, kind = 'main') =>
+    '<button class="' + kind + '" id="' + id + '">' + t + '</button>';
+  const colors = ['#ea916f', '#ddb86d', '#acbc9a', '#d2a891', '#e5b3aa', '#ee9a7f'];
+  const order = ['otn', 'den', 'otn', 'real', 'sem', 'telo', 'uver'];
+  const dbName = 'pavlova-circle-v1';
+  const db = new Promise((resolve, reject) => {
+    const req = indexedDB.open(dbName, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('games', { keyPath: 'code' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  async function store(method, arg) {
+    const d = await db;
+    return new Promise((ok, fail) => {
+      const tx = d.transaction('games', method.startsWith('get') ? 'readonly' : 'readwrite');
+      const req = tx.objectStore('games')[method](arg);
+      tx.oncomplete = () => ok(req.result);
+      tx.onabort = () => fail(tx.error);
+    });
+  }
+  let peer,
+    link,
+    host = false,
+    room,
+    view,
+    code = '',
+    me = '',
+    form,
+    online = false;
+  let noticeTimer,
+    clock,
+    retry,
+    lastRender = '';
+  const links = new Map(),
+    seats = new Map();
+  function toast(t) {
+    const el = $('#notice');
+    el.textContent = t;
+    el.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (el.hidden = true), 4500);
+  }
+  function status(t, ok = false) {
+    $('#status').textContent = t;
+    $('#status').classList.toggle('ok', ok);
+  }
+  function on(id, fn) {
+    const el = $('#' + id);
+    if (el) el.onclick = fn;
+  }
+  function leave() {
+    if (
+      !host &&
+      view?.phase === 'play' &&
+      !confirm('Если уйдёшь, несохранённый ответ пропадёт. Выйти?')
+    )
+      return;
+    if (
+      host &&
+      room?.phase !== 'done' &&
+      !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
+    )
+      return;
+    location.replace(location.pathname);
+  }
+  on('leave', leave);
+  $('#home').onclick = (e) => {
+    if ((host && room?.phase !== 'done') || view?.phase === 'play') {
+      e.preventDefault();
+      leave();
+    }
+  };
+  function ring() {
+    return (
+      '<div id="ring" aria-hidden="true">' +
+      Array.from(
+        { length: 10 },
+        (_, i) => '<i style="--angle:' + i * 36 + 'deg;--tone:' + colors[i % 6] + '"></i>',
+      ).join('') +
+      '<b>✳</b></div>'
+    );
+  }
+  async function home() {
+    const invite = codeOf(location.hash.slice(1));
+    if (valid(invite)) {
+      joinForm(invite);
+      return;
+    }
+    stage.innerHTML =
+      ring() +
+      '<small>Игра в кругу</small><h1>Здесь можно<br>быть собой</h1><p>Слушаем друг друга, отвечаем вслух и дарим поддержку. У каждого свой телефон.</p>' +
+      button('join', 'Войти по коду') +
+      button('host', 'Создать встречу', 'alt') +
+      '<p>Для ведущей • Не закрывай вкладку во время игры. Отчёты останутся в этом браузере до удаления.</p><div id="history"></div>';
+    on('join', () => joinForm(''));
+    on('host', () =>
+      startHost({
+        code: Array.from({ length: 10 }, () => alphabet[random(32)]).join(''),
+        at: Date.now(),
+        players: [],
+        phase: 'lobby',
+        turn: 0,
+        round: 1,
+        seq: 0,
+        gifts: [],
+        card: null,
+      }),
+    );
+    try {
+      const rows = (await store('getAll')).sort((a, b) => b.at - a.at);
+      const list = $('#history');
+      if (!list || !rows.length) return;
+      list.innerHTML = '<h2>Мои встречи</h2>';
+      for (const entry of rows) {
+        const b = document.createElement('button');
+        b.className = 'alt';
+        b.textContent =
+          (entry.phase === 'done' ? 'Отчёты' : 'Продолжить') +
+          ' · ' +
+          new Date(entry.at).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) +
+          ' · ' +
+          entry.players.length +
+          ' чел.';
+        b.onclick = () => startHost(entry);
+        list.append(b);
+        const del = document.createElement('button');
+        del.textContent = 'Удалить с устройства';
+        del.onclick = async () => {
+          if (confirm('Удалить все ответы этой встречи с телефона?')) {
+            await store('delete', entry.code);
+            home();
+          }
+        };
+        list.append(del);
+      }
+    } catch {
+      toast('База недоступна. Для ведущей нужен обычный режим браузера.');
+      if ($('#host')) $('#host').disabled = true;
+    }
+  }
+  function joinForm(c) {
+    stage.innerHTML =
+      '<small>В кругу · участник</small><h1>Давай знакомиться</h1><form id="enter"><label>Код встречи<input id="code" required maxlength="12" value="' +
+      esc(c) +
+      '" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label><label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>Проверь, что код тебе показала Юля. В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Она сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
+      button('enterBtn', 'Войти в круг') +
+      '</form>';
+    $('#enter').onsubmit = (e) => {
+      e.preventDefault();
+      const c = codeOf($('#code').value),
+        name = clean($('#name').value, 24);
+      if (!valid(c) || !name) {
+        toast('Проверь код и имя');
+        return;
+      }
+      const key = 'circle:' + c;
+      form = {
+        name,
+        query: clean($('#query').value, 600),
+        key: sessionStorage.getItem(key) || token(),
+      };
+      sessionStorage.setItem(key, form.key);
+      code = c;
+      history.replaceState(null, '', '#' + c);
+      stage.innerHTML = '<h2>Подключаемся…</h2><p>Проверь, что у ведущей открыта встреча.</p>';
+      $('#leave').hidden = false;
+      connect();
+    };
+  }
+  async function peerName() {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('circle-v1:' + code));
+    return (
+      'yp-' +
+      Array.from(new Uint8Array(hash).slice(0, 16), (v) => v.toString(16).padStart(2, '0')).join('')
+    );
+  }
+  async function startHost(r) {
+    host = true;
+    me = 'host';
+    room = r;
+    code = r.code;
+    $('#leave').hidden = false;
+    try {
+      await store('put', room);
+    } catch {
+      toast('Не удалось сохранить встречу. Проверь память телефона.');
+      return;
+    }
+    render(snapshot(me));
+    if (r.phase !== 'done') {
+      connect();
+      keepAwake();
+    } else status('Завершено', true);
+  }
+  function retrySoon() {
+    clearTimeout(retry);
+    if (view?.phase === 'done') return;
+    online = false;
+    status('Восстанавливаем связь…');
+    retry = setTimeout(connect, 3500);
+  }
+  async function connect() {
+    if (!window.Peer) {
+      status('Нет связи');
+      toast('Обнови страницу при подключённом интернете');
+      return;
+    }
+    const name = await peerName();
+    if (peer) {
+      const old = peer;
+      peer = null;
+      old.destroy();
+    }
+    status('Подключение…');
+    const p = (peer = host ? new Peer(name) : new Peer());
+    const watchdog = setTimeout(() => {
+      if (peer === p && !online) retrySoon();
+    }, 18000);
+    p.on('error', (e) => {
+      if (p !== peer) return;
+      if (host && e.type === 'unavailable-id') {
+        clearTimeout(watchdog);
+        status('Код уже занят');
+        toast('Проверь, не открыта ли эта встреча в другой вкладке.');
+        return;
+      }
+      if (!host || !p.open) retrySoon();
+    });
+    p.on('disconnected', () => {
+      if (peer === p && !p.destroyed) {
+        status('Нет связи');
+        try {
+          p.reconnect();
+        } catch {
+          retrySoon();
+        }
+      }
+    });
+    p.on('open', () => {
+      if (p !== peer) return;
+      if (host) {
+        online = true;
+        clearTimeout(watchdog);
+        status('Встреча открыта', true);
+        publish();
+        return;
+      }
+      if (link?.open) {
+        status('В кругу', true);
+        return;
+      }
+      const conn = (link = p.connect(name, { reliable: true, serialization: 'json' }));
+      conn.on('open', () => conn.send({ kind: 'join', code, ...form }));
+      conn.on('data', (msg) => {
+        if (conn !== link) return;
+        if (msg.kind === 'error') {
+          toast(msg.text);
+          if (msg.stop) {
+            clearTimeout(watchdog);
+            peer = null;
+            link = null;
+            p.destroy();
+            status('Нет подключения');
+            joinForm(code);
+          }
+          return;
+        }
+        if (msg.kind === 'state') {
+          clearTimeout(watchdog);
+          clearTimeout(retry);
+          online = true;
+          me = msg.me;
+          status('В кругу', true);
+          render(msg);
+        }
+        if (msg.kind === 'ack') {
+          toast(msg.text);
+          if (msg.gift) {
+            $('#gift').close();
+            $('#giftform').reset();
+          }
+        }
+      });
+      conn.on('close', () => {
+        if (p === peer && link === conn) retrySoon();
+      });
+      conn.on('error', () => {
+        if (p === peer) retrySoon();
+      });
+    });
+    p.on('connection', (conn) => {
+      if (!host) {
+        conn.close();
+        return;
+      }
+      const limit = setTimeout(() => {
+        if (!seats.has(conn)) conn.close();
+      }, 20000);
+      conn.on('data', (m) => enqueue(conn, m));
+      conn.on('close', () => {
+        clearTimeout(limit);
+        const id = seats.get(conn);
+        seats.delete(conn);
+        if (links.get(id) === conn) {
+          links.delete(id);
+          publish();
+        }
+      });
+      conn.on('error', () => {});
+    });
+  }
+  function snapshot(id) {
+    const { phase, round, turn, card, seq, players, gifts } = room;
+    return {
+      kind: 'state',
+      me: id,
+      phase,
+      round,
+      seq,
+      card,
+      turn,
+      players: players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        online: !!links.get(p.id)?.open,
+        count: p.answers.length,
+      })),
+      gifts: gifts.filter((g) => g.to === id || g.by === id).slice(-40),
+    };
+  }
+  function publish() {
+    if (!room) return;
+    for (const [id, c] of links) if (c.open) c.send(snapshot(id));
+    render(snapshot('host'));
+  }
+  let queue = Promise.resolve();
+  function enqueue(conn, msg) {
+    queue = queue
+      .then(() => process(conn, msg))
+      .catch(() => toast('Не удалось выполнить действие. Повтори попытку.'));
+  }
+  async function process(conn, m) {
+    const id = conn ? seats.get(conn) : 'host';
+    const reply = (msg) => {
+      if (conn?.open) conn.send(msg);
+      else if (!conn && msg.text) toast(msg.text);
+    };
+    const fail = (text, stop = false) => reply({ kind: 'error', text, stop });
+    if (!m || typeof m.kind !== 'string' || (conn && !conn.open)) return;
+    const before = structuredClone(room);
+    const ps = room.players,
+      cur = ps[room.turn],
+      playing = room.phase === 'play';
+    let ack = '';
+    if (m.kind === 'join' && conn && !id) {
+      if (m.code !== code || typeof m.key !== 'string' || !/^[a-f0-9]{32}$/.test(m.key))
+        return fail('Проверь код встречи', true);
+      let player = ps.find((p) => p.key === m.key);
+      if (!player) {
+        if (room.phase !== 'lobby')
+          return fail('Состав уже закрыт. Попроси ведущую открыть новую встречу.', true);
+        const name = clean(m.name, 24);
+        if (!name || ps.some((p) => p.name.toLowerCase() === name.toLowerCase()))
+          return fail('Такое имя уже есть. Добавь букву фамилии.', true);
+        if (ps.length >= 24) return fail('В круге уже 24 участника', true);
+        player = { name, key: m.key, id: token(), pos: 0, query: clean(m.query, 600), answers: [] };
+        ps.push(player);
+      }
+      const prev = links.get(player.id);
+      links.set(player.id, conn);
+      seats.set(conn, player.id);
+      if (prev && prev !== conn) {
+        seats.delete(prev);
+        prev.close();
+      }
+    } else if (!id || (conn && links.get(id) !== conn)) return;
+    else if (
+      m.kind === 'start' &&
+      id === 'host' &&
+      room.phase === 'lobby' &&
+      ps.length >= 2 &&
+      ps.every((p) => links.get(p.id)?.open)
+    ) {
+      room.phase = 'play';
+      room.seq++;
+    } else if (m.kind === 'end' && id === 'host' && playing) {
+      room.phase = 'done';
+      lock?.release();
+      room.card = null;
+      room.seq++;
+    } else if (m.kind === 'gift' && playing) {
+      const why = clean(m.why, 220);
+      if (
+        id === m.to ||
+        !ps.some((p) => p.id === m.to) ||
+        !['⭐', '❤️', '🤗'].includes(m.symbol) ||
+        !why
+      )
+        return fail('Выбери получателя и напиши пару слов');
+      if (room.gifts.some((g) => g.by === id && g.to === m.to && g.seq === room.seq))
+        return fail('Ты уже поддержал(а) этого человека на этом ходу');
+      room.gifts.push({ by: id, to: m.to, why, symbol: m.symbol, seq: room.seq });
+      ack = 'Поддержка отправлена';
+    } else if (playing && m.seq === room.seq && (cur.id === id || id === 'host')) {
+      if (m.kind === 'roll' && !room.card && cur.id === id) {
+        const die = random(6) + 1;
+        cur.pos = (cur.pos + die) % 22;
+        const theme = order[(cur.pos * 3) % 7],
+          deck = DECKS[theme].cards;
+        const unused = deck.filter((t) => !cur.answers.some((a) => a.question === t));
+        const pool = unused.length ? unused : deck;
+        room.card = { theme, die, question: pool[random(pool.length)], at: Date.now() };
+      } else if (
+        m.kind === 'skip' ||
+        (m.kind === 'answer' && cur.id === id && room.card && clean(m.text, 3000))
+      ) {
+        cur.answers.push({
+          round: room.round,
+          ...room.card,
+          answer: m.kind === 'skip' ? 'Пропущено' : clean(m.text, 3000),
+        });
+        room.card = null;
+        room.seq++;
+        room.turn = (room.turn + 1) % ps.length;
+        if (!room.turn) room.round++;
+        ack = m.kind === 'skip' ? 'Ход пропущен' : 'Ответ сохранён у ведущей';
+      } else return fail('Проверь ответ или дождись своей очереди');
+    } else return fail('Сейчас другой ход');
+    try {
+      await store('put', room);
+    } catch {
+      room = before;
+      toast('База недоступна. Освободи память и повтори действие.');
+      return fail('Не удалось сохранить. Повтори попытку.');
+    }
+    if (ack) reply({ kind: 'ack', text: ack, gift: m.kind === 'gift' });
+    publish();
+  }
+  function send(kind, data = {}) {
+    const m = { kind, seq: view.seq, ...data };
+    if (host) enqueue(null, m);
+    else if (link?.open && online) link.send(m);
+    else toast('Дождись восстановления связи и повтори');
+  }
+
+  function person(id) {
+    return id === 'host' ? 'Ведущая' : view.players.find((p) => p.id === id)?.name || 'Участник';
+  }
+  function members() {
+    return (
+      '<div class="members">' +
+      view.players
+        .map(
+          (p, i) =>
+            '<span class="person ' +
+            (p.online ? '' : 'away ') +
+            (view.phase === 'play' && view.turn === i ? 'active' : '') +
+            '">' +
+            (i + 1) +
+            ' · ' +
+            esc(p.name) +
+            (p.online ? '' : ' · нет связи') +
+            '</span>',
+        )
+        .join('') +
+      '</div>'
+    );
+  }
+  let dict;
+  function stopMic() {
+    if (dict) {
+      dict.onend = null;
+      dict.onresult = null;
+      dict.abort();
+      dict = null;
+    }
+  }
+  function mic() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || !$('#mic')) return;
+    $('#mic').hidden = false;
+    on('mic', () => {
+      if (dict) {
+        dict.stop();
+        return;
+      }
+      const input = $('#answer'),
+        btn = $('#mic'),
+        prefix = input.value.trim();
+      const rec = (dict = new SR());
+      rec.lang = 'ru-RU';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (e) => {
+        const spoken = Array.from(e.results, (r) => r[0].transcript).join(' ');
+        input.value = (prefix + ' ' + spoken).trim().slice(0, 3000);
+      };
+      rec.onend = () => {
+        btn.textContent = 'Надиктовать';
+        dict = null;
+        input.readOnly = false;
+      };
+      rec.onerror = () => toast('Используй микрофон клавиатуры или введи ответ вручную');
+      try {
+        rec.start();
+        btn.textContent = 'Остановить диктовку';
+        input.readOnly = true;
+      } catch {
+        dict = null;
+        toast('Доступна диктовка с клавиатуры');
+      }
+    });
+  }
+  function render(v) {
+    view = v;
+    const cur = v.players[v.turn],
+      mine = cur?.id === me;
+    const key = [v.phase, v.seq, v.card?.at, me].join('.');
+    $('#meta').textContent = 'Встреча ' + code.slice(0, 5) + ' ' + code.slice(5);
+    if (key !== lastRender || v.phase === 'lobby') {
+      lastRender = key;
+      stopMic();
+      clearInterval(clock);
+      if (v.phase === 'lobby') {
+        const url = location.origin + location.pathname + '#' + code;
+        let invite = '';
+        if (host) {
+          const qr = qrcode(0, 'M');
+          qr.addData(url);
+          qr.make();
+          invite =
+            '<div class="sharebox">' +
+            qr.createImgTag(6, 24, 'QR-код встречи') +
+            '<strong id="roomcode">' +
+            code.slice(0, 5) +
+            ' ' +
+            code.slice(5) +
+            '</strong><button id="copy">Скопировать ссылку</button></div>';
+        }
+        stage.innerHTML =
+          '<small>Игра в кругу</small><h1>' +
+          (host ? 'Собираем круг' : 'Ты в кругу') +
+          '</h1><p>' +
+          (host
+            ? 'Покажи QR-код участникам. Проверь имена перед стартом. Оставь эту вкладку открытой.'
+            : 'Ждём старта. Не закрывай эту вкладку. На своём ходу брось кубик и продолжи фразу вслух.') +
+          '</p>' +
+          invite +
+          members() +
+          (host
+            ? button('start', 'Начать игру') +
+              (v.players.some((p) => !p.online) ? button('clean', 'Убрать отключившихся', 'alt') : '')
+            : '');
+        if (host) {
+          $('#start').disabled = !online || v.players.length < 2 || v.players.some((p) => !p.online);
+          on('start', () => send('start'));
+          on('clean', () => {
+            if (confirm('Убрать из списка тех, кто отключился до начала игры?')) send('clean');
+          });
+          on('copy', async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              toast('Ссылка скопирована');
+            } catch {
+              prompt('Ссылка на встречу', url);
+            }
+          });
+        }
+      } else if (v.phase === 'play') {
+        const c = v.card;
+        const label = mine ? 'Твой ход' : esc(cur.name);
+        stage.innerHTML =
+          '<small>Круг ' +
+          v.round +
+          ' · ход ' +
+          (v.turn + 1) +
+          ' из ' +
+          v.players.length +
+          '</small><h1>' +
+          label +
+          '</h1><div id="seats">' +
+          members() +
+          '</div><div class="paper">' +
+          (c
+            ? '<div class="between"><span class="tag" style="--tone:' +
+              colors[Object.keys(DECKS).indexOf(c.theme)] +
+              '">' +
+              esc(DECKS[c.theme].title) +
+              '</span><b>' +
+              String.fromCodePoint(0x267f + c.die) +
+              ' ' +
+              c.die +
+              '</b></div><div class="phrase">' +
+              esc(c.question) +
+              '</div><p id="timer"></p>'
+            : '<div class="die">⚄</div><p style="text-align:center">' +
+              (mine ? 'Кубик выберет тему' : 'Ждём броска') +
+              '</p>') +
+          '</div>' +
+          (mine
+            ? c
+              ? '<label for="answer">Твой ответ</label><textarea rows="4" id="answer" placeholder="Напиши или надиктуй…" maxlength="3000"></textarea><p>Нажми микрофон на клавиатуре или введи ответ вручную. Диктовка может передавать звук сервису распознавания речи. Игра хранит только подтверждённый текст.</p><button class="alt" id="mic" hidden>Надиктовать</button>' +
+                button('done', 'Подтвердить ответ')
+              : button('roll', 'Бросить кубик')
+            : '<p>Слушаем без оценок и советов. Можно просто побыть рядом.</p>') +
+          (host || mine ? button('skip', 'Пропустить ход', 'alt') : '') +
+          (host ? button('end', 'Завершить игру', 'alt') : '');
+        if (c) {
+          const tick = () => {
+            const left = Math.max(0, 60 - Math.floor((Date.now() - c.at) / 1000));
+            $('#timer').textContent = left
+              ? 'Осталось ' + left + ' с'
+              : 'Минута прошла. Можно закончить мысль.';
+          };
+          tick();
+          clock = setInterval(tick, 1000);
+        }
+        on('roll', () => send('roll'));
+        mic();
+        on('done', () => {
+          if (dict) {
+            dict.stop();
+            toast('Проверь текст и подтверди ещё раз');
+            return;
+          }
+          const text = $('#answer').value.trim();
+          if (!text) {
+            toast('Напиши ответ или пропусти ход');
+            return;
+          }
+          send('answer', { text });
+        });
+        on('skip', () => {
+          if (confirm('Пропустить этот ход без ответа?')) send('skip');
+        });
+        on('end', () => {
+          if (confirm('Завершить встречу для всех? В отчёты попадут только подтверждённые ответы.'))
+            send('end');
+        });
+      } else {
+        $('#gift').close();
+        status('Завершено', true);
+        stage.innerHTML =
+          '<small>Игра завершена</small><h1>' +
+          (host ? 'Отчёты по участникам' : 'Спасибо за доверие') +
+          '</h1><p>' +
+          (host
+            ? 'Выбери имя. Каждый отчёт можно передать в закрытый архив отдельно.'
+            : 'Что ты заметил(а) сегодня? Каким будет твой первый шаг?') +
+          '</p>';
+        if (host) reports();
+      }
+    }
+    if ($('#seats')) $('#seats').innerHTML = members();
+    support.innerHTML =
+      (v.phase === 'play' ? button('cheer', '⭐　❤️　🤗　Поддержать', 'alt') : '') +
+      v.gifts
+        .slice()
+        .reverse()
+        .map(
+          (g) =>
+            '<div class="note">' +
+            g.symbol +
+            ' ' +
+            (g.by === me ? 'Для ' + esc(person(g.to)) : 'От ' + esc(person(g.by))) +
+            '<p>' +
+            esc(g.why) +
+            '</p></div>',
+        )
+        .join('');
+    on('cheer', () => {
+      const choices = v.players.filter((p) => p.id !== me);
+      $('#recipient').innerHTML = choices
+        .map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>')
+        .join('');
+      if (!mine) $('#recipient').value = cur.id;
+      $('#gift').showModal();
+    });
+  }
+  on('cancel', () => $('#gift').close());
+  $('#giftform').onsubmit = (e) => {
+    e.preventDefault();
+    const why = $('#why').value.trim();
+    if (!why) return;
+    send('gift', { to: $('#recipient').value, why, symbol: new FormData(e.target).get('symbol') });
+    if (host) {
+      $('#gift').close();
+      e.target.reset();
+    }
+  };
+  function reportText(p) {
+    const lines = [
+      '@YUA1325',
+      'Игра в кругу · ' + new Date(room.at).toLocaleString('ru-RU'),
+      'Участник · ' + p.name,
+      'Запрос · ' + (p.query || 'не указан'),
+      '',
+    ];
+    for (const a of p.answers) {
+      lines.push(
+        'Круг ' + a.round + (a.theme ? ' · ' + DECKS[a.theme].title : ''),
+        a.question || 'Без карточки',
+        a.answer,
+        '',
+      );
+    }
+    if (!p.answers.length) lines.push('Ответов пока нет.');
+    return lines.join('\n');
+  }
+  function reports() {
+    room.players.forEach((p, i) => {
+      const text = reportText(p);
+      const el = document.createElement('details');
+      el.className = 'note';
+      el.innerHTML =
+        '<summary>' +
+        esc(p.name) +
+        ' · ответов ' +
+        p.answers.filter((a) => a.answer !== 'Пропущено').length +
+        '</summary><p>' +
+        esc(text) +
+        '</p>' +
+        button('share' + i, 'Передать в Telegram') +
+        button('save' + i, 'Сохранить файл', 'alt') +
+        button('copy' + i, 'Скопировать', 'alt');
+      stage.append(el);
+      const file = new File(
+        [text],
+        'Игра-' + (i + 1) + '-' + p.name.replace(/[^а-яёa-z0-9 -]/gi, '') + '.txt',
+        { type: 'text/plain' },
+      );
+      on('save' + i, () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file);
+        a.download = file.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      });
+      on('copy' + i, async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          toast('Скопирован отчёт одного участника');
+        } catch {
+          toast('Выдели текст или сохрани файл');
+        }
+      });
+      on('share' + i, async () => {
+        if (
+          !confirm(
+            'Передать отчёт «' +
+              p.name +
+              '»? Выбери Telegram и закрытый архив Юлии. Проверь получателя перед отправкой.',
+          )
+        )
+          return;
+        try {
+          if (text.length < 3800 && navigator.share) await navigator.share({ text });
+          else if (navigator.canShare?.({ files: [file] }))
+            await navigator.share({ files: [file], text: '@YUA1325 · Игра в кругу' });
+          else toast('Сохрани файл и прикрепи его в закрытом архиве Telegram');
+        } catch (e) {
+          if (e.name !== 'AbortError') toast('Передай отчёт файлом или скопируй текст');
+        }
+      });
+    });
+  }
+  let lock;
+  async function keepAwake() {
+    if (!host || room.phase === 'done' || document.hidden || !navigator.wakeLock) return;
+    try {
+      lock = await navigator.wakeLock.request('screen');
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+  home();
+})();

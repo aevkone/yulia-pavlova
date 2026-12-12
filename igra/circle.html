@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#11100f" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>В кругу · Юлия Павлова</title>
+    <link rel="icon" href="../favicon.svg" />
+    <link rel="stylesheet" href="style.css?v=15" />
+    <link rel="stylesheet" href="circle.css?v=1" />
+  </head>
+  <body>
+    <main id="circle">
+      <header>
+        <a href="./" id="home"><img src="../favicon.svg" width="31" height="31" alt="" />Юлия Павлова</a
+        ><span id="status" role="status">В кругу</span>
+      </header>
+      <div id="stage"></div>
+      <div id="support"></div>
+      <footer><span id="meta"></span><button id="leave" hidden>Выйти</button></footer>
+    </main>
+    <dialog id="gift">
+      <form id="giftform">
+        <div class="between">
+          <small>Поддержка</small><button type="button" id="cancel" aria-label="Закрыть">✕</button>
+        </div>
+        <h2>Кого поддержим?</h2>
+        <select id="recipient" aria-label="Кому"></select>
+        <div id="choices">
+          <label
+            ><input required name="symbol" type="radio" value="⭐" /><span
+              >⭐<em>Звезда</em></span
+            ></label
+          >
+          <label
+            ><input name="symbol" type="radio" value="❤️" /><span>❤️<em>Сердце</em></span></label
+          >
+          <label
+            ><input name="symbol" type="radio" value="🤗" /><span>🤗<em>Обнимашка</em></span></label
+          >
+        </div>
+        <label for="why">За что хочется поддержать?</label>
+        <textarea
+          id="why"
+          maxlength="220"
+          rows="3"
+          required
+          placeholder="Спасибо за твою искренность…"
+        ></textarea>
+        <p>Эти слова увидят получатель и ведущая.</p>
+        <button class="main" id="give">Подарить</button>
+      </form>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+    <script src="vendor/peerjs.min.js"></script>
+    <script src="vendor/qrcode.js"></script>
+    <script src="cards.js?v=8"></script>
+    <script src="circle.js?v=1"></script>
+  </body>
+</html>
