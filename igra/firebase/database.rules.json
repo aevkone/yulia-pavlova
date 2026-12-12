@@ -1,0 +1,58 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "v5": {
+      "$room": {
+        ".write": "auth != null && !newData.exists() && data.child('meta/owner').val() === auth.uid",
+        "meta": {
+          ".read": "auth != null && $room.matches(/^[0-9a-f]{64}$/)",
+          ".write": "auth != null && $room.matches(/^[0-9a-f]{64}$/) && newData.child('owner').val() === auth.uid && (!data.exists() || data.child('owner').val() === auth.uid || data.child('at').val() < now - 180000)",
+          ".validate": "newData.hasChildren(['owner','pub','proof','at'])",
+          "owner": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "pub": {
+            ".validate": "newData.isString() && newData.val().matches(/^04[0-9a-f]{128}$/)"
+          },
+          "proof": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{64}$/)"
+          },
+          "at": {
+            ".validate": "newData.val() === now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "boxes": {
+          "$to": {
+            ".read": "auth != null && ($to === auth.uid || ($to === 'host' && root.child('v5').child($room).child('meta/owner').val() === auth.uid))",
+            "$packet": {
+              ".write": "auth != null && ((!newData.exists() && ($to === auth.uid || ($to === 'host' && root.child('v5').child($room).child('meta/owner').val() === auth.uid))) || (!data.exists() && newData.exists() && root.child('v5').child($room).child('meta/at').val() > now - 180000 && (($to === 'host' && newData.child('sender').val() === auth.uid) || ($to.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.child('sender').val() === 'host' && root.child('v5').child($room).child('meta/owner').val() === auth.uid))))",
+              ".validate": "newData.hasChildren(['sender','pub','box','epoch','at']) && $packet.matches(/^[A-Za-z0-9_-]{20}$/)",
+              "epoch": {
+                ".validate": "newData.val() === root.child('v5').child($room).child('meta/pub').val()"
+              },
+              "sender": {
+                ".validate": "newData.isString()"
+              },
+              "pub": {
+                ".validate": "newData.isString() && newData.val().matches(/^04[0-9a-f]{128}$/)"
+              },
+              "box": {
+                ".validate": "newData.isString() && newData.val().length <= 64000"
+              },
+              "at": {
+                ".validate": "newData.val() === now"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=4');
+    location.replace(location.pathname + '?v=5');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -163,7 +163,7 @@
       (invite
         ? ''
         : '<label>Код встречи<input id="code" required maxlength="12" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label>') +
-      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Игра передаёт данные в зашифрованном виде через сайт Юлии или напрямую. Ведущая сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
+      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Телефон шифрует ответы до отправки. Они передаются через Google Firebase (Бельгия) или напрямую. Ведущая сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
       button('enterBtn', 'Войти в круг') +
       '</form>';
     if (form) {
@@ -208,7 +208,7 @@
     host = true;
     me = 'host';
     room = r;
-    if (!room.relayOwner && !room.local && room.phase !== 'done') room.relayOwner = token();
+
     code = r.code;
     $('#leave').hidden = false;
     try {
@@ -265,11 +265,11 @@
     if (!running) return;
     if (backup) showOnline();
     else {
-      status(serviceError ? 'Нет связи с сайтом' : 'Подключение…');
+      status(serviceError ? 'Нет связи с игрой' : 'Подключение…');
       networkNotice(
         serviceError
-          ? 'Нет связи с сайтом Юлии. Попробуй другую сеть или сыграйте на одном телефоне. Когда связь появится, QR-код откроется автоматически.'
-          : 'Открываем встречу на сайте Юлии…',
+          ? 'Нет связи с сервисом игры. Попробуй другую сеть или сыграйте на одном телефоне. Когда связь появится, QR-код откроется автоматически.'
+          : 'Создаём защищённую встречу…',
         serviceError,
       );
     }
@@ -281,7 +281,7 @@
     clearTimeout(backupRetry);
     clearTimeout(hostRetry);
 
-    old?.stop();
+    old?.stop(host && (room.local || room.phase === 'done'));
   }
   async function registerHost() {
     if (!running || backup || registering) return;
@@ -300,7 +300,7 @@
     try {
       channel = await window.circleRelay({
         code,
-        owner: room.relayOwner,
+        owner: true,
         onGuest: acceptGuest,
         onFailure: failed,
       });
@@ -402,7 +402,7 @@
             ? 'Встреча не найдена. Отсканируй новый QR-код или открой свежее приглашение.'
             : reason === 'timeout'
               ? 'Встреча пока не отвечает. Нажми «Подключиться снова». Вводить данные повторно не нужно.'
-              : 'Нет связи с сайтом Юлии. Переключись между Wi-Fi и мобильным интернетом и нажми «Подключиться снова».',
+              : 'Нет связи с сервисом игры. Переключись между Wi-Fi и мобильным интернетом и нажми «Подключиться снова».',
       !automatic && !waiting,
     );
     if (automatic) retry = setTimeout(connect, attempts * 1600);
@@ -791,7 +791,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=4#' + code;
+        const url = location.origin + location.pathname + '?v=5#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -811,7 +811,7 @@
           (host ? 'Собираем круг' : 'Ты в кругу') +
           '</h1><p>' +
           (host
-            ? 'Можно играть с одним участником или с группой. Покажи QR-код и оставь эту вкладку открытой.'
+            ? 'Можно играть с одним участником или с группой. Отправь ссылку или покажи QR-код. Оставь вкладку открытой.'
             : 'Ждём старта. Не закрывай эту вкладку. На своём ходу брось кубик и продолжи фразу вслух.') +
           '</p>' +
           invite +

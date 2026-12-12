@@ -1,14 +1,11 @@
 (() => {
   'use strict';
-  const base = 'https://pavlovajulia.ru/circle-link/index.php';
   const cryptoAPI = window.crypto?.subtle;
   const bytes = (text) => new TextEncoder().encode(text);
   const hex = (data) =>
     Array.from(new Uint8Array(data), (n) => n.toString(16).padStart(2, '0')).join('');
   const unhex = (s) => Uint8Array.from(s.match(/../g), (p) => parseInt(p, 16));
-  const nonce = () => hex(crypto.getRandomValues(new Uint8Array(16)));
   const hash = async (text) => hex(await cryptoAPI.digest('SHA-256', bytes(text)));
-  const delay = (n) => new Promise((resolve) => setTimeout(resolve, n));
   const curve = { name: 'ECDH', namedCurve: 'P-256' };
   async function shared(privateKey, pub) {
     const key = await cryptoAPI.importKey('raw', unhex(pub), curve, false, []);
@@ -38,42 +35,53 @@
     );
     return JSON.parse(new TextDecoder().decode(clear));
   }
+  function deadline(promise, ms = 12000) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
   window.circleRelay = async function ({ code, owner, onGuest, onFailure }) {
     const host = !!owner,
-      token = owner || nonce(),
-      room = await hash('room-v3:' + code);
+      room = await hash('room-v5:' + code);
+    const fb = await deadline(import('./vendor/circle-firebase.js?v=5'));
+    const { db, uid } = await deadline(fb.identity());
+    const root = fb.ref(db, 'v5/' + room),
+      meta = fb.child(root, 'meta');
     const keys = await cryptoAPI.generateKey(curve, false, ['deriveKey']);
     const pub = hex(await cryptoAPI.exportKey('raw', keys.publicKey));
-    const proof = async (publicKey) => hash('host-v3:' + publicKey + ':' + code);
-    const channels = new Map();
+    const proof = async (publicKey) => hash('host-v5:' + publicKey + ':' + code);
+    const channels = new Map(),
+      listeners = [];
     let closed = false,
       epoch,
-      seen = 0,
-      lastRenew = 0,
-      guest;
-    async function request(op, args = {}) {
-      const abort = new AbortController(),
-        timeout = setTimeout(() => abort.abort(), 7500);
-      try {
-        const response = await fetch(base, {
-          method: 'POST',
-          credentials: 'omit',
-          cache: 'no-store',
-          referrerPolicy: 'no-referrer',
-          signal: abort.signal,
-          headers: { 'Content-Type': 'text/plain' },
-          body: JSON.stringify({ op, room, epoch, token, ...args }),
-        });
-        if (!response.ok) throw new Error('relay-' + response.status);
-        return await response.json();
-      } finally {
-        clearTimeout(timeout);
-      }
-    }
+      guest,
+      heartbeat,
+      renewal,
+      lostTimer,
+      disconnect;
+    const stop = () => {
+      if (closed) return;
+      closed = true;
+      for (const off of listeners) off();
+      clearInterval(heartbeat);
+      clearInterval(renewal);
+      clearTimeout(lostTimer);
+      for (const c of channels.values()) c.close();
+    };
+    const fail = () => {
+      if (closed) return;
+      onFailure();
+      stop();
+    };
     function channel(id, key, other) {
       const events = {};
       let output = Promise.resolve();
       const direction = host ? 'down' : 'up';
+      const target = fb.child(root, 'boxes/' + (host ? id : 'host'));
       const c = {
         open: true,
         relay: true,
@@ -86,7 +94,7 @@
         close() {
           if (!c.open) return;
           c.open = false;
-          channels.delete(id);
+          if (channels.get(id) === c) channels.delete(id);
           events.close?.();
         },
         receive(packet) {
@@ -102,17 +110,17 @@
           output = output
             .then(async () => {
               if (closed || !c.open) return;
-              const data = { pub, to: id, uid: nonce(), box: await seal(key, packet, direction + id) };
-              for (let attempt = 0; attempt < 3; attempt++) {
-                try {
-                  await request('send', data);
-                  return;
-                } catch (e) {
-                  if (closed || !c.open) return;
-                  if (attempt === 2) throw e;
-                  await delay(600);
-                }
-              }
+              const box = await seal(key, packet, direction + id);
+              if (closed || !c.open) return;
+              await deadline(
+                fb.set(fb.push(target), {
+                  pub,
+                  epoch,
+                  box,
+                  sender: host ? 'host' : uid,
+                  at: fb.serverTimestamp(),
+                }),
+              );
             })
             .catch(() => c.close());
         },
@@ -120,72 +128,97 @@
       channels.set(id, c);
       return c;
     }
-    if (host) {
-      epoch = pub;
-      const opened = await request('open', { pub, proof: await proof(pub) });
-      if (opened.ok !== true) throw new Error('registration');
-      lastRenew = Date.now();
-    } else {
-      const data = await request('lookup');
-      if ((await proof(data.pub)) !== data.proof) throw new Error('wrong room');
-      epoch = data.pub;
-      guest = channel(data.id, await shared(keys.privateKey, epoch), epoch);
-    }
-    let lastPing = Date.now(),
-      errors = 0;
-    async function poll() {
-      while (!closed) {
-        try {
-          const renew = host && Date.now() - lastRenew > 45000;
-          const result = await request('poll', { seen, renew });
-          if (closed) return;
-          if (renew) lastRenew = Date.now();
-          errors = 0;
-          for (const row of result.messages) {
-            if (closed) return;
-            seen = Math.max(seen, row.seq);
-            try {
-              const id = host ? row.sender : channels.keys().next().value;
-              let c = channels.get(id);
-              if (!host && row.sender !== 'host') continue;
-              if (c && c.other !== row.pub && host) continue;
-              if (!c && (!host || channels.size >= 30)) continue;
-              const key = c?.key || (await shared(keys.privateKey, row.pub));
-              const packet = await read(key, row.box, (host ? 'up' : 'down') + id);
-              if (closed) return;
-              if (!c) {
-                if (packet.kind !== 'join' || packet.code !== code) continue;
-                c = channel(id, key, row.pub);
-                onGuest(c);
-              }
-              c.receive(packet);
-            } catch {
-              /* Ignore unauthenticated or malformed packets. */
-            }
-          }
-          if (!host && Date.now() - lastPing > 12000) {
-            lastPing = Date.now();
-            guest.send({ kind: 'ping' });
-          }
-          for (const c of channels.values()) if (Date.now() - c.last > 55000) c.close();
-        } catch (e) {
-          if (closed) return;
-          if (++errors >= 3 || e.message === 'relay-409' || e.message === 'relay-404') {
-            onFailure();
-            return;
-          }
-        }
-        await delay(document.hidden ? 2600 : host && channels.size === 0 ? 1750 : 1050);
+    const nowOffset = fb.ref(db, '.info/serverTimeOffset');
+    let offset = 0;
+    async function receive(snap) {
+      if (closed) return;
+      const row = snap.val();
+      if (!row || row.epoch !== epoch || Date.now() + offset - row.at > 75000) return;
+      if (!host && (row.sender !== 'host' || row.pub !== epoch)) return;
+      const id = host ? row.sender : uid;
+      let c = channels.get(id);
+      const replace = host && c && c.other !== row.pub;
+      if (!c && (!host || channels.size >= 30)) return;
+      const key = c && !replace ? c.key : await shared(keys.privateKey, row.pub);
+      const packet = await read(key, row.box, (host ? 'up' : 'down') + id);
+      if (closed) return;
+      if (!c || replace) {
+        if (packet.kind !== 'join' || packet.code !== code) return;
+        c?.close();
+        c = channel(id, key, row.pub);
+        onGuest(c);
       }
+      c.receive(packet);
     }
-    const session = {
-      guest,
-      stop() {
-        closed = true;
-        for (const c of channels.values()) c.close();
-      },
-    };
-    setTimeout(poll, 0);
-    return session;
+    try {
+      if (host) {
+        epoch = pub;
+        const registration = { owner: uid, pub, proof: await proof(pub) };
+        const renew = () => deadline(fb.set(meta, { ...registration, at: fb.serverTimestamp() }));
+        await renew();
+        disconnect = fb.onDisconnect(root);
+        await deadline(disconnect.remove());
+        renewal = setInterval(() => renew().catch(fail), 45000);
+      } else {
+        const data = (await deadline(fb.get(meta))).val();
+        if (!data || (await proof(data.pub)) !== data.proof) throw new Error('relay-404');
+        epoch = data.pub;
+        guest = channel(uid, await shared(keys.privateKey, epoch), epoch);
+      }
+      const inbox = fb.child(root, 'boxes/' + (host ? 'host' : uid));
+      let queue = Promise.resolve();
+      listeners.push(
+        fb.onValue(nowOffset, (s) => {
+          offset = s.val() || 0;
+        }),
+      );
+      listeners.push(
+        fb.onChildAdded(
+          inbox,
+          (snap) => {
+            // Decode in send order. Only the recipient consumes the packet.
+            queue = queue
+              .then(() => receive(snap))
+              .catch(() => {})
+              .then(() => {
+                if (!closed) fb.remove(snap.ref).catch(() => {});
+              });
+          },
+          fail,
+        ),
+      );
+      listeners.push(
+        fb.onValue(
+          meta,
+          (snap) => {
+            if (snap.val()?.pub !== epoch) fail();
+          },
+          fail,
+        ),
+      );
+      listeners.push(
+        fb.onValue(fb.ref(db, '.info/connected'), (s) => {
+          clearTimeout(lostTimer);
+          if (!s.val()) lostTimer = setTimeout(fail, 8000);
+        }),
+      );
+      heartbeat = setInterval(() => {
+        if (!host) guest.send({ kind: 'ping' });
+        for (const c of channels.values()) if (Date.now() - c.last > 55000) c.close();
+      }, 12000);
+      return {
+        guest,
+        stop(finish = false) {
+          stop();
+          if (host && finish)
+            fb.remove(root)
+              .then(() => disconnect.cancel())
+              .catch(() => {});
+        },
+      };
+    } catch (e) {
+      stop();
+      throw e;
+    }
   };
 })();
