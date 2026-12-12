@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=5');
+    location.replace(location.pathname + '?v=6');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -359,6 +359,7 @@
       hostRetry = setTimeout(hostDirect, 5000);
     }
   }
+  let offlineWait = false;
   function resume() {
     if (!running || view?.phase === 'done') return;
     if (host) {
@@ -371,7 +372,7 @@
   }
   function resumeIfNeeded() {
     if (!running || document.hidden || navigator.onLine === false) return;
-    if (host || !$('#network').hidden) resume();
+    if (host || (!$('#network').hidden && (!$('#retry').hidden || offlineWait))) resume();
   }
   on('retry', resume);
   window.addEventListener('online', resumeIfNeeded);
@@ -390,22 +391,38 @@
   function retryGuest(id, reason = '') {
     if (id !== generation || !running) return;
     closeGuest();
-    const waiting = navigator.onLine === false,
-      automatic = !waiting && attempts < 2 && reason !== 'relay-404';
-    status(waiting ? 'Нет сети' : automatic ? 'Повторяем вход…' : 'Не удалось войти');
-    networkNotice(
+    const waiting = navigator.onLine === false;
+    offlineWait = waiting;
+    const returning = !!view && view.phase !== 'done';
+    // onDisconnect removes the room while the host reloads. Rejoin using the
+    // existing seat key and keep the answer field mounted during recovery.
+    const automatic = !waiting && (returning ? attempts < 12 : attempts < 2 && reason !== 'relay-404');
+    status(
       waiting
-        ? 'Подключение возобновится, когда появится интернет.'
+        ? 'Нет сети'
         : automatic
-          ? 'Соединяемся ещё раз…'
-          : reason === 'relay-404'
-            ? 'Встреча не найдена. Отсканируй новый QR-код или открой свежее приглашение.'
-            : reason === 'timeout'
-              ? 'Встреча пока не отвечает. Нажми «Подключиться снова». Вводить данные повторно не нужно.'
-              : 'Нет связи с сервисом игры. Переключись между Wi-Fi и мобильным интернетом и нажми «Подключиться снова».',
-      !automatic && !waiting,
+          ? returning
+            ? 'Возвращаемся…'
+            : 'Повторяем вход…'
+          : 'Не удалось войти',
     );
-    if (automatic) retry = setTimeout(connect, attempts * 1600);
+    let message;
+    if (waiting) message = 'Подключение возобновится, когда появится интернет.';
+    else if (returning)
+      message = automatic
+        ? 'Восстанавливаем связь с кругом. Оставь эту страницу открытой.'
+        : 'Встреча пока недоступна или уже завершена. Можно повторить вход с этой страницы.';
+    else if (automatic) message = 'Соединяемся ещё раз…';
+    else if (reason === 'relay-404')
+      message = 'Встреча не найдена. Отсканируй новый QR-код или открой свежее приглашение.';
+    else if (reason === 'timeout')
+      message =
+        'Встреча пока не отвечает. Нажми «Подключиться снова». Вводить данные повторно не нужно.';
+    else
+      message =
+        'Нет связи с сервисом игры. Переключись между Wi-Fi и мобильным интернетом и нажми «Подключиться снова».';
+    networkNotice(message, !automatic && !waiting);
+    if (automatic) retry = setTimeout(connect, Math.min(8000, Math.max(attempts, 1) * 1600));
   }
   function attachGuest(conn, id, failed) {
     link = conn;
@@ -456,9 +473,11 @@
     }
     closeGuest();
     const id = generation;
+    offlineWait = false;
     attempts++;
-    status('Подключение…');
-    $('#network').hidden = true;
+    status(view ? 'Возвращаемся…' : 'Подключение…');
+    if (view) networkNotice('Восстанавливаем связь с кругом. Оставь эту страницу открытой.', false);
+    else $('#network').hidden = true;
     stage.hidden = false;
     if (navigator.onLine === false) {
       retryGuest(id);
@@ -469,6 +488,10 @@
     let direct = false;
     async function tryDirect(reason = 'network') {
       if (id !== generation || direct || !running) return;
+      if (view && attempts < 2) {
+        retryGuest(id, reason);
+        return;
+      }
       direct = true;
       clearTimeout(watchdog);
       link = null;
@@ -791,7 +814,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=5#' + code;
+        const url = location.origin + location.pathname + '?v=6#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
