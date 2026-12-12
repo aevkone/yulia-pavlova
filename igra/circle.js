@@ -163,7 +163,7 @@
       (invite
         ? ''
         : '<label>Код встречи<input id="code" required maxlength="12" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label>') +
-      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Она сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
+      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Если прямой связи нет, игра передаст данные в зашифрованном виде через резервный сервис. Она сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
       button('enterBtn', 'Войти в круг') +
       '</form>';
     if (form) {
@@ -208,6 +208,7 @@
     host = true;
     me = 'host';
     room = r;
+    if (!room.relayOwner && !room.local && room.phase !== 'done') room.relayOwner = token();
     code = r.code;
     $('#leave').hidden = false;
     try {
@@ -230,7 +231,6 @@
   // PeerJS uses a signalling channel for setup. An open game channel can keep
   // working while the signalling server reconnects.
   let attempts = 0,
-    attemptId = 0,
     watchdog,
     running = false;
   function canStart(players) {
@@ -249,200 +249,289 @@
     $('#network-text').textContent = message;
     $('#retry').hidden = !allowRetry;
   }
-  function reconnectLater(p, reason = '') {
-    if (peer !== p || !running || view?.phase === 'done') return;
-    clearTimeout(watchdog);
-    clearTimeout(retry);
-    const connected = host ? [...links.values()].some((c) => c.open) : link?.open && !!view;
-    online = !!connected;
-    if (host && room.phase === 'lobby') render(snapshot(me));
-    if (connected && !host) {
-      status('В кругу', true);
-      hideNetwork();
+  // Guests try the direct link first. A failed attempt can never replace a newer session.
+  let generation = 0,
+    backup,
+    registering = false,
+    hostRetry,
+    backupRetry,
+    directRetry;
+  function showOnline() {
+    online = true;
+    hideNetwork();
+    status(host ? 'Встреча открыта' : 'В кругу', true);
+  }
+  function hostState() {
+    if (!running) return;
+    const ready = !!backup || !!(peer?.open && !peer.disconnected);
+    if (ready) showOnline();
+    else if (![...links.values()].some((c) => c.open)) {
+      status('Подключение…');
+      networkNotice('Открываем встречу. При потере связи подключение повторится автоматически.');
+    }
+    if (room.phase === 'lobby') render(snapshot(me));
+  }
+  function stopBackup() {
+    const old = backup;
+    backup = null;
+    clearTimeout(backupRetry);
+    clearTimeout(hostRetry);
+    clearTimeout(directRetry);
+    old?.stop();
+  }
+  async function registerHost() {
+    if (!running || backup || registering || !window.circleRelay || !crypto.subtle) return;
+    registering = true;
+    clearTimeout(backupRetry);
+    let channel;
+    const failed = () => {
+      if (channel && channel !== backup) return;
+      backup = null;
+      channel?.stop();
+      if (!running) return;
+      hostState();
+      backupRetry = setTimeout(registerHost, 5500);
+    };
+    try {
+      channel = await window.circleRelay({
+        code,
+        owner: room.relayOwner,
+        onGuest: acceptGuest,
+        onFailure: failed,
+      });
+      if (!running) {
+        channel.stop();
+        return;
+      }
+      backup = channel;
+      hostState();
+    } catch {
+      failed();
+    } finally {
+      registering = false;
+    }
+  }
+  async function hostDirect() {
+    if (!running || !window.Peer || !window.RTCPeerConnection || !crypto.subtle) return;
+    clearTimeout(hostRetry);
+    const name = await peerName();
+    if (!running) return;
+    if (peer && !peer.destroyed) {
+      if (peer.open && !peer.disconnected) return;
+      if (peer.disconnected) {
+        try {
+          peer.reconnect();
+        } catch {}
+        hostRetry = setTimeout(hostDirect, 8000);
+        return;
+      }
+      peer.destroy();
+    }
+    let p;
+    const failed = () => {
+      if (!running || p !== peer) return;
+      clearTimeout(hostRetry);
+      hostState();
+      hostRetry = setTimeout(hostDirect, 5000);
+    };
+    try {
+      p = peer = new Peer(name, { secure: true, port: 443 });
+      hostRetry = setTimeout(hostDirect, 14000);
+      p.on('connection', acceptGuest);
+      p.on('open', () => {
+        if (peer === p && running) {
+          clearTimeout(hostRetry);
+          hostState();
+        }
+      });
+      p.on('error', () => {
+        if (!p.open) failed();
+      });
+      p.on('disconnected', failed);
+      p.on('close', failed);
+    } catch {
+      hostRetry = setTimeout(hostDirect, 5000);
+    }
+  }
+  function resume() {
+    if (!running || view?.phase === 'done') return;
+    if (host) {
+      registerHost();
+      if (!peer?.open || peer.disconnected) hostDirect();
       return;
     }
-    const waiting = navigator.onLine === false;
-    const automatic = !waiting && attempts < 3;
+    attempts = 0;
+    connect();
+  }
+  function resumeIfNeeded() {
+    if (!running || document.hidden || navigator.onLine === false) return;
+    if (host || !$('#network').hidden) resume();
+  }
+  on('retry', resume);
+  window.addEventListener('online', resumeIfNeeded);
+  document.addEventListener('visibilitychange', resumeIfNeeded);
+  function closeGuest() {
+    generation++;
+    const old = peer;
+    link = null;
+    peer = null;
+    clearTimeout(watchdog);
+    clearTimeout(retry);
+    stopBackup();
+    old?.destroy();
+    online = false;
+  }
+  function retryGuest(id) {
+    if (id !== generation || !running) return;
+    closeGuest();
+    const waiting = navigator.onLine === false,
+      automatic = !waiting && attempts < 3;
     status(waiting ? 'Нет сети' : automatic ? 'Повторяем вход…' : 'Связь прервалась');
     networkNotice(
       waiting
         ? 'Подключение возобновится, когда появится интернет.'
         : automatic
           ? 'Соединяемся ещё раз…'
-          : reason || 'Подключиться не удалось. Попробуй другую сеть Wi-Fi или мобильный интернет.',
+          : 'Связь прервалась. Можно повторить вход без заполнения формы.',
     );
-    if (automatic) retry = setTimeout(() => connect(), 1500 * Math.max(attempts, 1));
+    if (automatic) retry = setTimeout(connect, attempts * 1600);
   }
-  function hideConnectingNotice() {
-    $('#network').hidden = true;
-    stage.hidden = false;
-  }
-  function resume() {
-    if (!running || view?.phase === 'done') return;
-    attempts = 0;
-    connect();
-  }
-  on('retry', resume);
-  window.addEventListener('online', resumeIfNeeded);
-  document.addEventListener('visibilitychange', resumeIfNeeded);
-  function resumeIfNeeded() {
-    if (!document.hidden && running && !$('#network').hidden && navigator.onLine !== false) resume();
+  function attachGuest(conn, id, failed) {
+    link = conn;
+    const current = () => running && generation === id && conn === link;
+    const hello = () => {
+      if (current()) conn.send({ kind: 'join', code, ...form });
+    };
+    conn.on('data', (msg) => {
+      if (!current()) return;
+      if (msg.kind === 'error') {
+        toast(msg.text);
+        if (msg.stop) {
+          running = false;
+          closeGuest();
+          hideNetwork();
+          stage.hidden = false;
+          status('Нет подключения');
+          joinForm(code);
+        }
+      } else if (msg.kind === 'state') {
+        showOnline();
+        me = msg.me;
+        render(msg);
+      } else if (msg.kind === 'ack') {
+        toast(msg.text);
+        if (msg.gift) {
+          $('#gift').close();
+          $('#giftform').reset();
+        }
+      }
+    });
+    conn.on('close', () => {
+      if (current()) failed();
+    });
+    conn.on('error', () => {
+      if (current()) failed();
+    });
+    if (conn.open) hello();
+    else conn.on('open', hello);
   }
   async function connect() {
     running = true;
-    const attempt = ++attemptId;
-    clearTimeout(retry);
-    clearTimeout(watchdog);
+    if (host) {
+      hostState();
+      registerHost();
+      hostDirect();
+      return;
+    }
+    closeGuest();
+    const id = generation;
     attempts++;
-    if (!window.Peer || !window.RTCPeerConnection || !crypto.subtle) {
-      status('Нет подключения');
-      networkNotice('Открой ссылку в Safari или Chrome и обнови страницу.', false);
-      return;
-    }
     status('Подключение…');
-    if (attempts > 1) networkNotice('Снова подключаемся…', false);
-    else hideConnectingNotice();
+    $('#network').hidden = true;
+    stage.hidden = false;
     if (navigator.onLine === false) {
-      reconnectLater(peer);
+      retryGuest(id);
       return;
     }
-    const name = await peerName();
-    if (attempt !== attemptId || !running) return;
-    // Keep established participants connected if only the host signalling socket dropped.
-    if (host && peer && !peer.destroyed && [...links.values()].some((c) => c.open)) {
-      if (peer.open && !peer.disconnected) {
-        hideNetwork();
-        online = true;
-        status('Встреча открыта', true);
-        publish();
-        return;
-      }
-      const previous = peer;
-      watchdog = setTimeout(() => reconnectLater(previous), 12000);
-      try {
-        previous.reconnect();
-      } catch {
-        reconnectLater(previous);
-      }
-      return;
-    }
-    if (peer) {
+    let switching = false;
+    async function useBackup() {
+      if (id !== generation || !running || switching) return;
+      switching = true;
+      clearTimeout(watchdog);
       const old = peer;
-      peer = null;
       link = null;
-      old.destroy();
-    }
-    // Generate the guest address locally, without an extra HTTP request for an ID.
-    let p;
-    try {
-      p = peer = new Peer(host ? name : 'guest-' + token(), { secure: true, port: 443 });
-    } catch {
-      reconnectLater(peer);
-      return;
-    }
-    watchdog = setTimeout(() => reconnectLater(p), 16000);
-    p.on('error', (e) => {
-      if (p !== peer) return;
-      if (host && p.open && !p.disconnected) return;
-      reconnectLater(
-        p,
-        e.type === 'unavailable-id'
-          ? 'У этой встречи уже есть активное подключение. Повтори вход чуть позже.'
-          : '',
-      );
-    });
-    p.on('disconnected', () => reconnectLater(p));
-    p.on('close', () => reconnectLater(p));
-    p.on('open', () => {
-      if (p !== peer || !running) return;
-      if (host) {
-        online = true;
-        hideNetwork();
-        status('Встреча открыта', true);
-        publish();
+      peer = null;
+      online = false;
+      old?.destroy();
+      if (!window.circleRelay || !crypto.subtle) {
+        retryGuest(id);
         return;
       }
-      if (link?.open && view) {
-        online = true;
-        hideNetwork();
-        status('В кругу', true);
-        return;
-      }
-      let conn;
+      status('Входим в круг…');
+      watchdog = setTimeout(() => retryGuest(id), 23000);
       try {
-        conn = link = p.connect(name, { reliable: true, serialization: 'json' });
-      } catch {
-        reconnectLater(p);
-        return;
-      }
-      if (!conn) {
-        reconnectLater(p);
-        return;
-      }
-      conn.on('open', () => conn.send({ kind: 'join', code, ...form }));
-      conn.on('data', (msg) => {
-        if (conn !== link) return;
-        if (msg.kind === 'error') {
-          toast(msg.text);
-          if (msg.stop) {
-            running = false;
-            hideNetwork();
-            peer = null;
-            link = null;
-            p.destroy();
-            status('Нет подключения');
-            joinForm(code);
-          }
+        const session = await window.circleRelay({ code, onFailure: () => retryGuest(id) });
+        if (id !== generation || !running) {
+          session.stop();
           return;
         }
-        if (msg.kind === 'state') {
-          hideNetwork();
-          online = true;
-          me = msg.me;
-          status('В кругу', true);
-          render(msg);
-        }
-        if (msg.kind === 'ack') {
-          toast(msg.text);
-          if (msg.gift) {
-            $('#gift').close();
-            $('#giftform').reset();
-          }
-        }
-      });
-      conn.on('close', () => {
-        if (p === peer && link === conn) {
-          link = null;
-          reconnectLater(p);
-        }
-      });
-      conn.on('error', () => {
-        if (p === peer && link === conn) {
-          link = null;
-          reconnectLater(p);
-        }
-      });
-    });
-    p.on('connection', (conn) => {
-      if (!host) {
-        conn.close();
-        return;
+        backup = session;
+        attachGuest(backup.guest, id, () => retryGuest(id));
+      } catch {
+        retryGuest(id);
       }
-      const limit = setTimeout(() => {
-        if (!seats.has(conn)) conn.close();
-      }, 20000);
-      conn.on('data', (m) => enqueue(conn, m));
-      conn.on('close', () => {
-        clearTimeout(limit);
-        const id = seats.get(conn);
-        seats.delete(conn);
-        if (links.get(id) === conn) {
-          links.delete(id);
-          publish();
+    }
+    if (!window.Peer || !window.RTCPeerConnection || !crypto.subtle) {
+      useBackup();
+      return;
+    }
+    watchdog = setTimeout(useBackup, 5000);
+    try {
+      const name = await peerName();
+      if (id !== generation || switching) return;
+      const p = (peer = new Peer('guest-' + token(), { secure: true, port: 443 }));
+      const failed = () => {
+        if (!online || !link?.open) useBackup();
+      };
+      p.on('error', failed);
+      p.on('disconnected', failed);
+      p.on('close', failed);
+      p.on('open', () => {
+        if (id !== generation || switching || !running || link?.open) return;
+        try {
+          const conn = p.connect(name, { reliable: true, serialization: 'json' });
+          if (!conn) {
+            useBackup();
+            return;
+          }
+          attachGuest(conn, id, useBackup);
+        } catch {
+          useBackup();
         }
       });
-      conn.on('error', () => {});
+    } catch {
+      useBackup();
+    }
+  }
+  function acceptGuest(conn) {
+    if (!host) {
+      conn.close();
+      return;
+    }
+    const limit = setTimeout(() => {
+      if (!seats.has(conn)) conn.close();
+    }, 20000);
+    conn.on('data', (m) => enqueue(conn, m));
+    conn.on('close', () => {
+      clearTimeout(limit);
+      const id = seats.get(conn);
+      seats.delete(conn);
+      if (links.get(id) === conn) {
+        links.delete(id);
+        publish();
+      }
     });
+    conn.on('error', () => {});
   }
   function snapshot(id) {
     const { phase, round, turn, card, seq, players, gifts } = room;
@@ -591,6 +680,7 @@
     if (room.local && m.kind === 'local') {
       running = false;
       hideNetwork();
+      stopBackup();
       peer?.destroy();
       peer = null;
       $('#local').close();
@@ -696,9 +786,9 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=2#' + code;
+        const url = location.origin + location.pathname + '?v=3#' + code;
         let invite = '';
-        if (host && peer?.open && !peer.disconnected) {
+        if (host && (backup || (peer?.open && !peer.disconnected))) {
           const qr = qrcode(0, 'M');
           qr.addData(url);
           qr.make();
@@ -818,6 +908,8 @@
       } else {
         running = false;
         hideNetwork();
+        if (host) setTimeout(stopBackup, 15000);
+        else setTimeout(stopBackup, 2200);
         $('#gift').close();
         status('Завершено', true);
         stage.innerHTML =
