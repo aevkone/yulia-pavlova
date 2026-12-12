@@ -319,9 +319,11 @@ html {
 body {
   background-repeat: no-repeat;
 }
+#local a,
 #enter a {
   color: #f5ae94;
 }
+#local input[type='checkbox'],
 #stage #enter input[type='checkbox'] {
   width: 20px;
   height: 20px;

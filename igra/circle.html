@@ -9,7 +9,7 @@
     <title>В кругу · Юлия Павлова</title>
     <link rel="icon" href="../favicon.svg" />
     <link rel="stylesheet" href="style.css?v=15" />
-    <link rel="stylesheet" href="circle.css?v=1" />
+    <link rel="stylesheet" href="circle.css?v=2" />
   </head>
   <body>
     <main id="circle">
@@ -17,10 +17,45 @@
         <a href="./" id="home"><img src="../favicon.svg" width="31" height="31" alt="" />Юлия Павлова</a
         ><span id="status" role="status">В кругу</span>
       </header>
+      <section id="network" role="status" hidden>
+        <p id="network-text"></p>
+        <button id="retry" class="alt">Подключиться снова</button>
+      </section>
       <div id="stage"></div>
       <div id="support"></div>
       <footer><span id="meta"></span><button id="leave" hidden>Выйти</button></footer>
     </main>
+    <dialog id="local">
+      <form id="localForm">
+        <small>Личная встреча</small>
+        <h2>Игра на одном телефоне</h2>
+        <p>
+          Передай телефон участнику. Он сможет бросать кубик и надиктовывать ответы здесь. Подключение
+          по QR-коду закроется.
+        </p>
+        <label
+          >Имя или псевдоним<input id="localName" required maxlength="24" autocomplete="off"
+        /></label>
+        <label
+          >С чем ты сегодня пришла или пришёл?<textarea
+            id="localQuery"
+            rows="3"
+            maxlength="600"
+            placeholder="Мой запрос"
+          ></textarea>
+        </label>
+        <p>
+          Ведущая сохранит твой отчёт на этом телефоне и сможет передать его Юле и её помощнице в
+          закрытый архив Telegram.
+        </p>
+        <label
+          ><input type="checkbox" required /> Я согласен(на) с этим и с
+          <a href="../soglasie.html" target="_blank">обработкой данных</a></label
+        >
+        <button class="main">Начать игру</button>
+        <button type="button" class="alt" id="cancelLocal">Назад</button>
+      </form>
+    </dialog>
     <dialog id="gift">
       <form id="giftform">
         <div class="between">
@@ -57,6 +92,6 @@
     <script src="vendor/peerjs.min.js"></script>
     <script src="vendor/qrcode.js"></script>
     <script src="cards.js?v=8"></script>
-    <script src="circle.js?v=1"></script>
+    <script src="circle.js?v=2"></script>
   </body>
 </html>

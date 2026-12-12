@@ -157,31 +157,42 @@
       if ($('#host')) $('#host').disabled = true;
     }
   }
-  function joinForm(c) {
+  function joinForm(invite) {
     stage.innerHTML =
-      '<small>В кругу · участник</small><h1>Давай знакомиться</h1><form id="enter"><label>Код встречи<input id="code" required maxlength="12" value="' +
-      esc(c) +
-      '" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label><label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>Проверь, что код тебе показала Юля. В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Она сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
+      '<small>В кругу · участник</small><h1>Давай знакомиться</h1><form id="enter">' +
+      (invite
+        ? ''
+        : '<label>Код встречи<input id="code" required maxlength="12" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label>') +
+      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Она сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
       button('enterBtn', 'Войти в круг') +
       '</form>';
+    if (form) {
+      $('#name').value = form.name;
+      $('#query').value = form.query;
+    }
     $('#enter').onsubmit = (e) => {
       e.preventDefault();
-      const c = codeOf($('#code').value),
+      const c = invite || codeOf($('#code').value),
         name = clean($('#name').value, 24);
       if (!valid(c) || !name) {
-        toast('Проверь код и имя');
+        toast(invite ? 'Введи имя' : 'Проверь код и имя');
         return;
       }
       const key = 'circle:' + c;
       form = {
         name,
         query: clean($('#query').value, 600),
-        key: sessionStorage.getItem(key) || token(),
+        key: token(),
       };
-      sessionStorage.setItem(key, form.key);
+      try {
+        form.key = sessionStorage.getItem(key) || form.key;
+        sessionStorage.setItem(key, form.key);
+      } catch {
+        /* use the same in-memory token for all retries */
+      }
       code = c;
       history.replaceState(null, '', '#' + c);
-      stage.innerHTML = '<h2>Подключаемся…</h2><p>Проверь, что у ведущей открыта встреча.</p>';
+      stage.innerHTML = '<h2>Подключаемся…</h2>';
       $('#leave').hidden = false;
       connect();
     };
@@ -206,76 +217,176 @@
       return;
     }
     render(snapshot(me));
+    if (r.phase === 'play' && r.local) {
+      status('На одном телефоне', true);
+      keepAwake();
+      return;
+    }
     if (r.phase !== 'done') {
       connect();
       keepAwake();
     } else status('Завершено', true);
   }
-  function retrySoon() {
+  // PeerJS uses a signalling channel for setup. An open game channel can keep
+  // working while the signalling server reconnects.
+  let attempts = 0,
+    attemptId = 0,
+    watchdog,
+    running = false;
+  function canStart(players) {
+    return players.length > 0 && players.every((p) => p.online);
+  }
+  function hideNetwork() {
+    clearTimeout(watchdog);
     clearTimeout(retry);
-    if (view?.phase === 'done') return;
-    online = false;
-    status('Восстанавливаем связь…');
-    retry = setTimeout(connect, 3500);
+    attempts = 0;
+    $('#network').hidden = true;
+    if (!view) stage.hidden = false;
+  }
+  function networkNotice(message, allowRetry = true) {
+    $('#network').hidden = false;
+    if (!view) stage.hidden = true;
+    $('#network-text').textContent = message;
+    $('#retry').hidden = !allowRetry;
+  }
+  function reconnectLater(p, reason = '') {
+    if (peer !== p || !running || view?.phase === 'done') return;
+    clearTimeout(watchdog);
+    clearTimeout(retry);
+    const connected = host ? [...links.values()].some((c) => c.open) : link?.open && !!view;
+    online = !!connected;
+    if (host && room.phase === 'lobby') render(snapshot(me));
+    if (connected && !host) {
+      status('В кругу', true);
+      hideNetwork();
+      return;
+    }
+    const waiting = navigator.onLine === false;
+    const automatic = !waiting && attempts < 3;
+    status(waiting ? 'Нет сети' : automatic ? 'Повторяем вход…' : 'Связь прервалась');
+    networkNotice(
+      waiting
+        ? 'Подключение возобновится, когда появится интернет.'
+        : automatic
+          ? 'Соединяемся ещё раз…'
+          : reason || 'Подключиться не удалось. Попробуй другую сеть Wi-Fi или мобильный интернет.',
+    );
+    if (automatic) retry = setTimeout(() => connect(), 1500 * Math.max(attempts, 1));
+  }
+  function hideConnectingNotice() {
+    $('#network').hidden = true;
+    stage.hidden = false;
+  }
+  function resume() {
+    if (!running || view?.phase === 'done') return;
+    attempts = 0;
+    connect();
+  }
+  on('retry', resume);
+  window.addEventListener('online', resumeIfNeeded);
+  document.addEventListener('visibilitychange', resumeIfNeeded);
+  function resumeIfNeeded() {
+    if (!document.hidden && running && !$('#network').hidden && navigator.onLine !== false) resume();
   }
   async function connect() {
-    if (!window.Peer) {
-      status('Нет связи');
-      toast('Обнови страницу при подключённом интернете');
+    running = true;
+    const attempt = ++attemptId;
+    clearTimeout(retry);
+    clearTimeout(watchdog);
+    attempts++;
+    if (!window.Peer || !window.RTCPeerConnection || !crypto.subtle) {
+      status('Нет подключения');
+      networkNotice('Открой ссылку в Safari или Chrome и обнови страницу.', false);
+      return;
+    }
+    status('Подключение…');
+    if (attempts > 1) networkNotice('Снова подключаемся…', false);
+    else hideConnectingNotice();
+    if (navigator.onLine === false) {
+      reconnectLater(peer);
       return;
     }
     const name = await peerName();
-    if (peer) {
-      const old = peer;
-      peer = null;
-      old.destroy();
-    }
-    status('Подключение…');
-    const p = (peer = host ? new Peer(name) : new Peer());
-    const watchdog = setTimeout(() => {
-      if (peer === p && !online) retrySoon();
-    }, 18000);
-    p.on('error', (e) => {
-      if (p !== peer) return;
-      if (host && e.type === 'unavailable-id') {
-        clearTimeout(watchdog);
-        status('Код уже занят');
-        toast('Проверь, не открыта ли эта встреча в другой вкладке.');
-        return;
-      }
-      if (!host || !p.open) retrySoon();
-    });
-    p.on('disconnected', () => {
-      if (peer === p && !p.destroyed) {
-        status('Нет связи');
-        try {
-          p.reconnect();
-        } catch {
-          retrySoon();
-        }
-      }
-    });
-    p.on('open', () => {
-      if (p !== peer) return;
-      if (host) {
+    if (attempt !== attemptId || !running) return;
+    // Keep established participants connected if only the host signalling socket dropped.
+    if (host && peer && !peer.destroyed && [...links.values()].some((c) => c.open)) {
+      if (peer.open && !peer.disconnected) {
+        hideNetwork();
         online = true;
-        clearTimeout(watchdog);
         status('Встреча открыта', true);
         publish();
         return;
       }
-      if (link?.open) {
+      const previous = peer;
+      watchdog = setTimeout(() => reconnectLater(previous), 12000);
+      try {
+        previous.reconnect();
+      } catch {
+        reconnectLater(previous);
+      }
+      return;
+    }
+    if (peer) {
+      const old = peer;
+      peer = null;
+      link = null;
+      old.destroy();
+    }
+    // Generate the guest address locally, without an extra HTTP request for an ID.
+    let p;
+    try {
+      p = peer = new Peer(host ? name : 'guest-' + token(), { secure: true, port: 443 });
+    } catch {
+      reconnectLater(peer);
+      return;
+    }
+    watchdog = setTimeout(() => reconnectLater(p), 16000);
+    p.on('error', (e) => {
+      if (p !== peer) return;
+      if (host && p.open && !p.disconnected) return;
+      reconnectLater(
+        p,
+        e.type === 'unavailable-id'
+          ? 'У этой встречи уже есть активное подключение. Повтори вход чуть позже.'
+          : '',
+      );
+    });
+    p.on('disconnected', () => reconnectLater(p));
+    p.on('close', () => reconnectLater(p));
+    p.on('open', () => {
+      if (p !== peer || !running) return;
+      if (host) {
+        online = true;
+        hideNetwork();
+        status('Встреча открыта', true);
+        publish();
+        return;
+      }
+      if (link?.open && view) {
+        online = true;
+        hideNetwork();
         status('В кругу', true);
         return;
       }
-      const conn = (link = p.connect(name, { reliable: true, serialization: 'json' }));
+      let conn;
+      try {
+        conn = link = p.connect(name, { reliable: true, serialization: 'json' });
+      } catch {
+        reconnectLater(p);
+        return;
+      }
+      if (!conn) {
+        reconnectLater(p);
+        return;
+      }
       conn.on('open', () => conn.send({ kind: 'join', code, ...form }));
       conn.on('data', (msg) => {
         if (conn !== link) return;
         if (msg.kind === 'error') {
           toast(msg.text);
           if (msg.stop) {
-            clearTimeout(watchdog);
+            running = false;
+            hideNetwork();
             peer = null;
             link = null;
             p.destroy();
@@ -285,8 +396,7 @@
           return;
         }
         if (msg.kind === 'state') {
-          clearTimeout(watchdog);
-          clearTimeout(retry);
+          hideNetwork();
           online = true;
           me = msg.me;
           status('В кругу', true);
@@ -301,10 +411,16 @@
         }
       });
       conn.on('close', () => {
-        if (p === peer && link === conn) retrySoon();
+        if (p === peer && link === conn) {
+          link = null;
+          reconnectLater(p);
+        }
       });
       conn.on('error', () => {
-        if (p === peer) retrySoon();
+        if (p === peer && link === conn) {
+          link = null;
+          reconnectLater(p);
+        }
       });
     });
     p.on('connection', (conn) => {
@@ -341,7 +457,7 @@
       players: players.map((p) => ({
         id: p.id,
         name: p.name,
-        online: !!links.get(p.id)?.open,
+        online: !!room.local || !!links.get(p.id)?.open,
         count: p.answers.length,
       })),
       gifts: gifts.filter((g) => g.to === id || g.by === id).slice(-40),
@@ -369,9 +485,11 @@
     const before = structuredClone(room);
     const ps = room.players,
       cur = ps[room.turn],
-      playing = room.phase === 'play';
+      playing = room.phase === 'play',
+      isPlayer = cur && (cur.id === id || (room.local && id === 'host'));
     let ack = '';
     if (m.kind === 'join' && conn && !id) {
+      if (room.local) return fail('Встреча уже началась', true);
       if (m.code !== code || typeof m.key !== 'string' || !/^[a-f0-9]{32}$/.test(m.key))
         return fail('Проверь код встречи', true);
       let player = ps.find((p) => p.key === m.key);
@@ -394,11 +512,29 @@
       }
     } else if (!id || (conn && links.get(id) !== conn)) return;
     else if (
+      m.kind === 'local' &&
+      id === 'host' &&
+      room.phase === 'lobby' &&
+      !ps.length &&
+      clean(m.name, 24)
+    ) {
+      ps.push({
+        id: token(),
+        name: clean(m.name, 24),
+        query: clean(m.query, 600),
+        pos: 0,
+        answers: [],
+      });
+      room.local = true;
+      room.phase = 'play';
+      room.seq++;
+    } else if (m.kind === 'clean' && id === 'host' && room.phase === 'lobby') {
+      room.players = ps.filter((p) => links.get(p.id)?.open);
+    } else if (
       m.kind === 'start' &&
       id === 'host' &&
       room.phase === 'lobby' &&
-      ps.length >= 2 &&
-      ps.every((p) => links.get(p.id)?.open)
+      canStart(snapshot('host').players)
     ) {
       room.phase = 'play';
       room.seq++;
@@ -421,7 +557,7 @@
       room.gifts.push({ by: id, to: m.to, why, symbol: m.symbol, seq: room.seq });
       ack = 'Поддержка отправлена';
     } else if (playing && m.seq === room.seq && (cur.id === id || id === 'host')) {
-      if (m.kind === 'roll' && !room.card && cur.id === id) {
+      if (m.kind === 'roll' && !room.card && isPlayer) {
         const die = random(6) + 1;
         cur.pos = (cur.pos + die) % 22;
         const theme = order[(cur.pos * 3) % 7],
@@ -431,7 +567,7 @@
         room.card = { theme, die, question: pool[random(pool.length)], at: Date.now() };
       } else if (
         m.kind === 'skip' ||
-        (m.kind === 'answer' && cur.id === id && room.card && clean(m.text, 3000))
+        (m.kind === 'answer' && isPlayer && room.card && clean(m.text, 3000))
       ) {
         cur.answers.push({
           round: room.round,
@@ -452,6 +588,14 @@
       toast('База недоступна. Освободи память и повтори действие.');
       return fail('Не удалось сохранить. Повтори попытку.');
     }
+    if (room.local && m.kind === 'local') {
+      running = false;
+      hideNetwork();
+      peer?.destroy();
+      peer = null;
+      $('#local').close();
+      status('На одном телефоне', true);
+    }
     if (ack) reply({ kind: 'ack', text: ack, gift: m.kind === 'gift' });
     publish();
   }
@@ -462,6 +606,16 @@
     else toast('Дождись восстановления связи и повтори');
   }
 
+  on('cancelLocal', () => $('#local').close());
+  $('#localForm').onsubmit = (e) => {
+    e.preventDefault();
+    const name = clean($('#localName').value, 24);
+    if (!name) {
+      $('#localName').focus();
+      return;
+    }
+    send('local', { name, query: $('#localQuery').value });
+  };
   function person(id) {
     return id === 'host' ? 'Ведущая' : view.players.find((p) => p.id === id)?.name || 'Участник';
   }
@@ -533,17 +687,18 @@
   function render(v) {
     view = v;
     const cur = v.players[v.turn],
-      mine = cur?.id === me;
+      mine = cur?.id === me || (host && room.local);
     const key = [v.phase, v.seq, v.card?.at, me].join('.');
-    $('#meta').textContent = 'Встреча ' + code.slice(0, 5) + ' ' + code.slice(5);
+    $('#meta').textContent =
+      host && !room.local ? 'Встреча ' + code.slice(0, 5) + ' ' + code.slice(5) : '';
     if (key !== lastRender || v.phase === 'lobby') {
       lastRender = key;
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '#' + code;
+        const url = location.origin + location.pathname + '?v=2#' + code;
         let invite = '';
-        if (host) {
+        if (host && peer?.open && !peer.disconnected) {
           const qr = qrcode(0, 'M');
           qr.addData(url);
           qr.make();
@@ -561,29 +716,33 @@
           (host ? 'Собираем круг' : 'Ты в кругу') +
           '</h1><p>' +
           (host
-            ? 'Покажи QR-код участникам. Проверь имена перед стартом. Оставь эту вкладку открытой.'
+            ? 'Можно играть с одним участником или с группой. Покажи QR-код и оставь эту вкладку открытой.'
             : 'Ждём старта. Не закрывай эту вкладку. На своём ходу брось кубик и продолжи фразу вслух.') +
           '</p>' +
           invite +
           members() +
           (host
             ? button('start', 'Начать игру') +
+              (!v.players.length ? button('localPlay', 'Играть на этом телефоне', 'alt') : '') +
               (v.players.some((p) => !p.online) ? button('clean', 'Убрать отключившихся', 'alt') : '')
             : '');
         if (host) {
-          $('#start').disabled = !online || v.players.length < 2 || v.players.some((p) => !p.online);
+          $('#start').disabled = !canStart(v.players);
           on('start', () => send('start'));
+          if (v.players.length) $('#local').close();
+          on('localPlay', () => $('#local').showModal());
           on('clean', () => {
             if (confirm('Убрать из списка тех, кто отключился до начала игры?')) send('clean');
           });
-          on('copy', async () => {
-            try {
-              await navigator.clipboard.writeText(url);
-              toast('Ссылка скопирована');
-            } catch {
-              prompt('Ссылка на встречу', url);
-            }
-          });
+          if ($('#copy'))
+            on('copy', async () => {
+              try {
+                await navigator.clipboard.writeText(url);
+                toast('Ссылка скопирована');
+              } catch {
+                prompt('Ссылка на встречу', url);
+              }
+            });
         }
       } else if (v.phase === 'play') {
         const c = v.card;
@@ -657,6 +816,8 @@
             send('end');
         });
       } else {
+        running = false;
+        hideNetwork();
         $('#gift').close();
         status('Завершено', true);
         stage.innerHTML =
@@ -672,7 +833,9 @@
     }
     if ($('#seats')) $('#seats').innerHTML = members();
     support.innerHTML =
-      (v.phase === 'play' ? button('cheer', '⭐　❤️　🤗　Поддержать', 'alt') : '') +
+      (v.phase === 'play' && ((host && !room.local) || v.players.length > 1)
+        ? button('cheer', '⭐　❤️　🤗　Поддержать', 'alt')
+        : '') +
       v.gifts
         .slice()
         .reverse()
