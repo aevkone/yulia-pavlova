@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=14');
+    location.replace(location.pathname + '?v=15');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -1004,16 +1004,17 @@
     );
   }
 
-  const micButton = (id = 'mic') => `<div class="dictation">
-    <button type="button" class="alt dictate" id="${id}" aria-pressed="false">
-      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+  const micIcon = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <rect x="9" y="2" width="6" height="13" rx="3"/>
         <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>
-      </svg>
+      </svg>`;
+  const micButton = (id = 'mic') => `<div class="dictation">
+    <button type="button" class="alt dictate" id="${id}" aria-pressed="false">
+      ${micIcon}
       <span class="micLabel" aria-live="polite">Надиктовать</span>
       <span class="voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     </button>
-    <button type="button" class="alt replace-voice" hidden>Записать заново</button>
+    <button type="button" class="alt replace-voice" hidden>${micIcon}<span>Записать заново</span></button>
     <button type="button" class="undo-voice" hidden>Вернуть прежний текст</button>
   </div>`;
   let dict;
@@ -1403,7 +1404,7 @@
       clearInterval(clock);
       $('#finishActions').replaceChildren();
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=14#' + code;
+        const url = location.origin + location.pathname + '?v=15#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');

@@ -593,10 +593,7 @@ footer:has(#leave[hidden]):has(#meta:empty) {
   margin: 0;
   min-width: 0;
 }
-.dictation .alt {
-  flex: 1;
-  padding-inline: 6px;
-}
+
 .dictation .replace-voice {
   background: #332823;
   color: #ffc2ac;
@@ -614,12 +611,16 @@ footer:has(#leave[hidden]):has(#meta:empty) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.dictate {
+.dictation svg {
+  flex: none;
+}
+.dictation .alt {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: 1;
   gap: 9px;
-  padding-inline: 8px;
+  padding-inline: 6px;
 }
 .dictate[aria-pressed='true'] {
   background: #512d23;
