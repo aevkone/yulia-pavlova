@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=7');
+    location.replace(location.pathname + '?v=8');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -795,23 +795,72 @@
     return id === 'host' ? 'Ведущая' : view.players.find((p) => p.id === id)?.name || 'Участник';
   }
   function members() {
+    const { players, phase, turn } = view;
+    if (!players.length) return '';
+    const playing = phase === 'play';
+    const list = players
+      .map((p, i) => {
+        const active = playing && i === turn;
+        const done = playing && i < turn;
+        const self = p.id === me || (host && room.local);
+        const classes = ['person', !p.online && 'away', active && 'active', done && 'past']
+          .filter(Boolean)
+          .join(' ');
+        return (
+          '<li class="' +
+          classes +
+          '"' +
+          (active ? ' aria-current="step"' : '') +
+          '>' +
+          '<span class="place">' +
+          (i + 1) +
+          '</span><span class="player-name">' +
+          esc(p.name) +
+          (self ? ' · ты' : '') +
+          (p.online ? '' : ' · нет связи') +
+          '</span>' +
+          (done ? '<span class="passed" role="img" aria-label="Ход завершён">✓</span>' : '') +
+          '</li>'
+        );
+      })
+      .join('');
+    return '<ol class="members" aria-label="Порядок ходов">' + list + '</ol>';
+  }
+  function turnHeader(v, mine) {
+    const count = v.players.length;
+    const cur = v.players[v.turn];
+    const title = mine ? 'Твой ход' : 'Сейчас ходит <span>' + esc(cur.name) + '</span>';
+    let nextLine = '';
+    if (count > 1) {
+      const next = v.players[(v.turn + 1) % count];
+      const wraps = v.turn === count - 1;
+      const nextIsMe = next.id === me;
+      const caption = wraps
+        ? 'Круг ' + (v.round + 1) + (nextIsMe ? ' начинаешь' : ' начнёт')
+        : nextIsMe
+          ? 'Следующий ход'
+          : 'Затем ходит';
+      const who = nextIsMe ? (wraps ? 'ты' : 'твой') : esc(next.name);
+      nextLine =
+        '<p class="up-next"><span aria-hidden="true">→</span> ' + caption + ' <b>' + who + '</b></p>';
+    }
+    const label =
+      count === 1 ? 'Ход ' + v.round : 'Круг ' + v.round + ' · ход ' + (v.turn + 1) + ' из ' + count;
+    const seats =
+      count > 5
+        ? '<details id="order"><summary>Порядок ходов · ' +
+          count +
+          '</summary><div id="seats"></div></details>'
+        : '<div id="seats"></div>';
     return (
-      '<div class="members">' +
-      view.players
-        .map(
-          (p, i) =>
-            '<span class="person ' +
-            (p.online ? '' : 'away ') +
-            (view.phase === 'play' && view.turn === i ? 'active' : '') +
-            '">' +
-            (i + 1) +
-            ' · ' +
-            esc(p.name) +
-            (p.online ? '' : ' · нет связи') +
-            '</span>',
-        )
-        .join('') +
-      '</div>'
+      '<div class="turn-head" role="status" aria-atomic="true"><small>' +
+      label +
+      '</small><h1>' +
+      title +
+      '</h1>' +
+      nextLine +
+      '</div>' +
+      seats
     );
   }
   let dict;
@@ -860,6 +909,8 @@
     });
   }
   function render(v) {
+    const changedTurn = v.phase === 'play' && (view?.phase !== 'play' || view.seq !== v.seq);
+    const showOrder = $('#order')?.open;
     view = v;
     const cur = v.players[v.turn],
       mine = cur?.id === me || (host && room.local);
@@ -871,7 +922,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=7#' + code;
+        const url = location.origin + location.pathname + '?v=8#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -895,6 +946,7 @@
             : 'Ждём старта. Не закрывай эту вкладку. На своём ходу брось кубик и продолжи фразу вслух.') +
           '</p>' +
           invite +
+          (v.players.length > 1 ? '<small class="order-label">Порядок ходов</small>' : '') +
           members() +
           (host
             ? button('start', 'Начать игру') +
@@ -921,19 +973,9 @@
         }
       } else if (v.phase === 'play') {
         const c = v.card;
-        const label = mine ? 'Твой ход' : esc(cur.name);
         stage.innerHTML =
-          '<small>Круг ' +
-          v.round +
-          ' · ход ' +
-          (v.turn + 1) +
-          ' из ' +
-          v.players.length +
-          '</small><h1>' +
-          label +
-          '</h1><div id="seats">' +
-          members() +
-          '</div><div class="paper">' +
+          turnHeader(v, mine) +
+          '<div class="paper">' +
           (c
             ? '<div class="between"><span class="tag" style="--tone:' +
               colors[Object.keys(DECKS).indexOf(c.theme)] +
@@ -1008,7 +1050,11 @@
         if (host) reports();
       }
     }
-    if ($('#seats')) $('#seats').innerHTML = members();
+    if ($('#seats')) {
+      $('#seats').innerHTML = members();
+      if ($('#order') && showOrder) $('#order').open = true;
+      if (changedTurn && !$('#gift').open) window.scrollTo(0, 0);
+    }
     support.innerHTML =
       (v.phase === 'play' && ((host && !room.local) || v.players.length > 1)
         ? button('cheer', '⭐　❤️　🤗　Поддержать', 'alt')
