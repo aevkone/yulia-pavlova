@@ -8,7 +8,11 @@ body {
 #circle {
   max-width: 530px;
   margin: auto;
-  padding: max(18px, env(safe-area-inset-top)) 20px max(26px, env(safe-area-inset-bottom));
+  --space: clamp(8px, 2dvh, 18px);
+  --control-gap: clamp(8px, 1.4dvh, 14px);
+  padding: max(var(--space), env(safe-area-inset-top))
+    max(16px, min(5vw, 22px), env(safe-area-inset-left), env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
@@ -23,7 +27,7 @@ header a {
   gap: 10px;
 }
 header {
-  margin-bottom: 26px;
+  margin-bottom: var(--space);
 }
 header a {
   color: inherit;
@@ -74,8 +78,8 @@ footer {
   margin: 10px 0;
 }
 footer {
-  padding-top: 27px;
-  margin-top: auto;
+  padding-top: var(--control-gap);
+  margin: 0;
 }
 footer button {
   padding: 10px 0;
@@ -83,7 +87,7 @@ footer button {
 }
 .main,
 .alt,
-input:not([type='radio']),
+input:not([type='radio'], [type='checkbox']),
 select,
 textarea {
   width: 100%;
@@ -114,7 +118,7 @@ button:disabled {
 button:active {
   transform: scale(0.986);
 }
-input:not([type='radio']),
+input:not([type='radio'], [type='checkbox']),
 select,
 textarea {
   background: #25221f;
@@ -130,9 +134,9 @@ textarea {
 }
 #ring {
   position: relative;
-  width: min(54vw, 228px);
+  width: min(58vw, 29dvh, 250px);
   aspect-ratio: 1;
-  margin: 18px auto 28px;
+  margin: var(--space) auto;
   border: 1px solid #705147;
   border-radius: 50%;
   display: grid;
@@ -148,9 +152,18 @@ textarea {
   box-shadow: 0 6px 16px #0002;
 }
 #ring b {
-  font-size: 54px;
-  font-weight: 400;
-  color: #efc69f;
+  width: 20%;
+  aspect-ratio: 1;
+  background:
+    linear-gradient(#efc69f 0 0) center / 5% 100% no-repeat,
+    linear-gradient(#efc69f 0 0) center / 100% 5% no-repeat;
+}
+#ring b::before {
+  content: '';
+  display: block;
+  height: 100%;
+  background: inherit;
+  transform: rotate(45deg);
 }
 .joinbox,
 .paper,
@@ -172,7 +185,8 @@ textarea {
 }
 .sharebox img {
   display: block;
-  width: min(100%, 210px);
+  width: min(100%, clamp(148px, 24dvh, 226px));
+  height: auto;
   image-rendering: pixelated;
   margin: auto;
   border-radius: 8px;
@@ -198,7 +212,7 @@ textarea {
   color: #ffb59a;
 }
 .up-next {
-  margin: 0 0 13px;
+  margin: 0;
   font-size: 16px;
   overflow-wrap: anywhere;
 }
@@ -211,7 +225,7 @@ textarea {
   font-weight: 600;
 }
 .order-label {
-  margin-top: 20px;
+  margin-bottom: 10px;
 }
 #order summary {
   color: #e7d8ce;
@@ -222,7 +236,7 @@ textarea {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin: 12px 0 15px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -273,15 +287,6 @@ textarea {
   border-style: dashed;
   border-color: #c6917c;
 }
-@media (max-width: 360px) {
-  .person {
-    font-size: 13px;
-    gap: 5px;
-  }
-  .members {
-    gap: 5px;
-  }
-}
 .tag {
   background: var(--tone, #e68b69);
   border-radius: 20px;
@@ -290,18 +295,47 @@ textarea {
 }
 .phrase {
   font-size: clamp(27px, 7.5vw, 36px);
-  padding: 16px 0 10px;
+  padding: 0;
 }
 .paper p {
   color: #645950;
 }
 .paper .die {
-  font-size: 86px;
-  text-align: center;
-  line-height: 1.15;
+  width: clamp(60px, 11dvh, 116px);
+  aspect-ratio: 1;
+  background: #e78360;
+  margin: 0 auto;
+  border-radius: 22%;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  place-items: center;
+  border: clamp(4px, 0.75dvh, 8px) solid transparent;
+  box-shadow:
+    inset 0 2px 1px #fff5,
+    0 4px #b55839,
+    0 10px 14px #50251026;
 }
-#support {
-  margin-top: 8px;
+.die i {
+  width: 48%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #3a2019;
+}
+.die i:nth-child(2),
+.die i:last-child {
+  grid-column: 3;
+}
+.die i:nth-child(3) {
+  grid-area: 2/2;
+}
+.die i:last-child {
+  grid-row: 3;
+}
+.die i:nth-child(4) {
+  grid-area: 3/1;
+}
+#support:not(:empty) {
+  margin-top: var(--control-gap);
 }
 #support .alt {
   background: #302521;
@@ -411,4 +445,202 @@ body {
 }
 #support .note p {
   white-space: pre-wrap;
+}
+
+/* Share the spare height between the card and the spaces around each group.
+   Long questions and the on-screen keyboard must still allow natural scrolling. */
+#stage,
+#enter,
+.actions,
+.paper {
+  display: flex;
+  flex-direction: column;
+}
+#stage,
+#enter {
+  flex: 1 0 auto;
+  justify-content: space-evenly;
+  gap: var(--space);
+}
+#stage > p,
+#stage .paper,
+#stage .sharebox,
+.actions > *,
+#enter > *,
+#cheer,
+.paper > p {
+  margin: 0;
+}
+#history:empty,
+#support:empty,
+footer:has(#leave[hidden]):has(#meta:empty) {
+  display: none;
+}
+#enter input:not([type='checkbox']),
+#enter textarea {
+  margin: 6px 0 0;
+}
+#enter p,
+.actions:has(#answer) p {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.actions {
+  gap: var(--control-gap);
+}
+.paper {
+  flex: 0.52 0 auto;
+  justify-content: space-evenly;
+  gap: var(--space);
+}
+.paper .between b {
+  white-space: nowrap;
+}
+.paper .phrase {
+  margin: 0;
+}
+#stage:has(#answer) {
+  gap: 9px;
+}
+#stage:has(#answer) .paper {
+  padding: 14px 16px;
+  gap: 8px;
+}
+#stage:has(#answer) .phrase {
+  font-size: clamp(23px, 6.6vw, 32px);
+}
+.actions:has(#answer),
+.answer-tools {
+  gap: 8px;
+}
+.answer-tools {
+  display: flex;
+}
+.answer-tools button {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  padding: 8px;
+}
+@media (max-height: 740px) {
+  #circle {
+    --space: 10px;
+    --control-gap: 8px;
+  }
+  .main,
+  .alt {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+  #stage .paper,
+  #stage .sharebox {
+    padding: 14px;
+  }
+  .sharebox strong {
+    margin: 6px 0;
+    font-size: 20px;
+  }
+  .turn-head h1 {
+    margin: 5px 0;
+  }
+  .paper .die {
+    width: clamp(54px, 10dvh, 74px);
+  }
+
+  #stage:has(#answer) .paper {
+    padding: 12px;
+    gap: 6px;
+  }
+  .actions:has(#answer),
+  #stage:has(#answer) {
+    gap: 6px;
+  }
+  #answer {
+    padding: 9px 12px;
+    height: 66px;
+  }
+  #enter textarea {
+    height: 76px;
+  }
+  #stage:has(#enter) h1 {
+    margin-bottom: 0;
+  }
+  #stage:has(#answer) .phrase {
+    font-size: 23px;
+  }
+  #stage:has(#answer) .tag {
+    padding-block: 4px;
+  }
+}
+@media (max-height: 620px) {
+  #circle {
+    --space: 8px;
+    --control-gap: 6px;
+  }
+  .turn-head h1 {
+    font-size: 23px;
+  }
+  .up-next,
+  .actions p {
+    font-size: 14px;
+  }
+  #ring {
+    width: min(42vw, 20dvh);
+  }
+  #stage:has(.sharebox) h1 {
+    font-size: 26px;
+    margin: 4px 0;
+  }
+  #stage:has(.sharebox) p {
+    font-size: 14px;
+    line-height: 1.35;
+    margin: 5px 0;
+  }
+  #stage .sharebox {
+    padding: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .sharebox img {
+    width: min(100%, 160px);
+    grid-row: span 2;
+  }
+  .sharebox strong {
+    font-size: 18px;
+    align-self: end;
+  }
+  .sharebox button {
+    align-self: start;
+  }
+  #stage .phrase {
+    font-size: 23px;
+  }
+  #stage:has(#answer) .paper {
+    padding: 10px;
+  }
+  #stage:has(#answer) .actions > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 360px) {
+  .person {
+    font-size: 13px;
+    padding: 4px 6px 4px 4px;
+    gap: 4px;
+  }
+  .place {
+    width: 20px;
+    height: 20px;
+  }
+  .members {
+    gap: 4px;
+  }
+  .sharebox strong {
+    font-size: 16px;
+  }
 }

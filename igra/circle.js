@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=8');
+    location.replace(location.pathname + '?v=9');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -96,7 +96,7 @@
         { length: 10 },
         (_, i) => '<i style="--angle:' + i * 36 + 'deg;--tone:' + colors[i % 6] + '"></i>',
       ).join('') +
-      '<b>✳</b></div>'
+      '<b></b></div>'
     );
   }
   async function home() {
@@ -107,10 +107,10 @@
     }
     stage.innerHTML =
       ring() +
-      '<small>Игра в кругу</small><h1>Здесь можно<br>быть собой</h1><p>Слушаем друг друга, отвечаем вслух и дарим поддержку. У каждого свой телефон.</p>' +
+      '<div><small>Игра в кругу</small><h1>Здесь можно<br>быть собой</h1><p>Слушаем друг друга, отвечаем вслух и дарим поддержку. У каждого свой телефон.</p></div><div class="actions">' +
       button('join', 'Войти по коду') +
       button('host', 'Создать встречу', 'alt') +
-      '<p>Для ведущей • Не закрывай вкладку во время игры. Отчёты останутся в этом браузере до удаления.</p><div id="history"></div>';
+      '</div><p>Для ведущей • Не закрывай вкладку во время игры. Отчёты останутся в этом браузере до удаления.</p><div id="history"></div>';
     on('join', () => joinForm(''));
     on('host', () =>
       startHost({
@@ -159,7 +159,7 @@
   }
   function joinForm(invite) {
     stage.innerHTML =
-      '<small>В кругу · участник</small><h1>Давай знакомиться</h1><form id="enter">' +
+      '<div><small>В кругу · участник</small><h1>Давай знакомиться</h1></div><form id="enter">' +
       (invite
         ? ''
         : '<label>Код встречи<input id="code" required maxlength="12" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label>') +
@@ -922,7 +922,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=8#' + code;
+        const url = location.origin + location.pathname + '?v=9#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -938,20 +938,25 @@
             '</strong><button id="copy">Скопировать ссылку</button></div>';
         }
         stage.innerHTML =
-          '<small>Игра в кругу</small><h1>' +
+          (host ? '' : ring()) +
+          '<div><small>Игра в кругу</small><h1>' +
           (host ? 'Собираем круг' : 'Ты в кругу') +
           '</h1><p>' +
           (host
             ? 'Можно играть с одним участником или с группой. Отправь ссылку или покажи QR-код. Оставь вкладку открытой.'
             : 'Ждём старта. Не закрывай эту вкладку. На своём ходу брось кубик и продолжи фразу вслух.') +
-          '</p>' +
+          '</p></div>' +
           invite +
+          '<div class="roster">' +
           (v.players.length > 1 ? '<small class="order-label">Порядок ходов</small>' : '') +
           members() +
+          '</div>' +
           (host
-            ? button('start', 'Начать игру') +
+            ? '<div class="actions">' +
+              button('start', 'Начать игру') +
               (!v.players.length ? button('localPlay', 'Играть на этом телефоне', 'alt') : '') +
-              (v.players.some((p) => !p.online) ? button('clean', 'Убрать отключившихся', 'alt') : '')
+              (v.players.some((p) => !p.online) ? button('clean', 'Убрать отключившихся', 'alt') : '') +
+              '</div>'
             : '');
         if (host) {
           $('#start').disabled = !canStart(v.players);
@@ -988,18 +993,21 @@
               '</b></div><div class="phrase">' +
               esc(c.question) +
               '</div><p id="timer"></p>'
-            : '<div class="die">⚄</div><p style="text-align:center">' +
+            : '<div class="die" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><p style="text-align:center">' +
               (mine ? 'Кубик выберет тему' : 'Ждём броска') +
               '</p>') +
-          '</div>' +
+          '</div><div class="actions">' +
           (mine
             ? c
-              ? '<label for="answer">Твой ответ</label><textarea rows="4" id="answer" placeholder="Напиши или надиктуй…" maxlength="3000"></textarea><p>Нажми микрофон на клавиатуре или введи ответ вручную. Диктовка может передавать звук сервису распознавания речи. Игра хранит только подтверждённый текст.</p><button class="alt" id="mic" hidden>Надиктовать</button>' +
+              ? '<label for="answer">Твой ответ</label><textarea rows="3" id="answer" placeholder="Напиши или надиктуй…" maxlength="3000"></textarea><p>При диктовке звук может получить сервис распознавания речи. Игра хранит только подтверждённый текст.</p><div class="answer-tools"><button class="alt" id="mic" hidden>Надиктовать</button>' +
+                button('skip', 'Пропустить ход', 'alt') +
+                '</div>' +
                 button('done', 'Подтвердить ответ')
               : button('roll', 'Бросить кубик')
             : '<p>Слушаем без оценок и советов. Можно просто побыть рядом.</p>') +
-          (host || mine ? button('skip', 'Пропустить ход', 'alt') : '') +
-          (host ? button('end', 'Завершить игру', 'alt') : '');
+          ((host || mine) && !(mine && c) ? button('skip', 'Пропустить ход', 'alt') : '') +
+          (host ? button('end', 'Завершить игру', 'alt') : '') +
+          '</div>';
         if (c) {
           const tick = () => {
             const left = Math.max(0, 60 - Math.floor((Date.now() - c.at) / 1000));
@@ -1040,13 +1048,14 @@
         $('#gift').close();
         status('Завершено', true);
         stage.innerHTML =
-          '<small>Игра завершена</small><h1>' +
+          (host ? '' : ring()) +
+          '<div><small>Игра завершена</small><h1>' +
           (host ? 'Отчёты по участникам' : 'Спасибо за доверие') +
           '</h1><p>' +
           (host
             ? 'Выбери имя. Каждый отчёт можно передать в закрытый архив отдельно.'
             : 'Что ты заметил(а) сегодня? Каким будет твой первый шаг?') +
-          '</p>';
+          '</p></div>';
         if (host) reports();
       }
     }
