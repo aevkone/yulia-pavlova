@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=11');
+    location.replace(location.pathname + '?v=12');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -742,20 +742,17 @@
         const unused = deck.filter((t) => !cur.answers.some((a) => a.question === t));
         const pool = unused.length ? unused : deck;
         room.card = { theme, die, question: pool[random(pool.length)], at: Date.now() };
-      } else if (
-        m.kind === 'skip' ||
-        (m.kind === 'answer' && isPlayer && room.card && clean(m.text, 3000))
-      ) {
+      } else if (m.kind === 'answer' && isPlayer && room.card && clean(m.text, 3000)) {
         cur.answers.push({
           round: room.round,
           ...room.card,
-          answer: m.kind === 'skip' ? 'Пропущено' : clean(m.text, 3000),
+          answer: clean(m.text, 3000),
         });
         room.card = null;
         room.seq++;
         room.turn = (room.turn + 1) % ps.length;
         if (!room.turn) room.round++;
-        ack = m.kind === 'skip' ? 'Ход пропущен' : 'Ответ сохранён у ведущей';
+        ack = 'Ответ сохранён у ведущей';
       } else return fail('Проверь ответ или дождись своей очереди');
     } else return fail('Сейчас другой ход');
     try {
@@ -870,50 +867,97 @@
       seats
     );
   }
+
+  const micButton = `<button type="button" class="alt" id="mic" aria-pressed="false">
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <rect x="9" y="2" width="6" height="13" rx="3"/>
+      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>
+    </svg>
+    <span id="micLabel" aria-live="polite">Надиктовать</span>
+    <span class="voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+  </button>`;
   let dict;
   function stopMic() {
-    if (dict) {
-      dict.onend = null;
-      dict.onresult = null;
-      dict.abort();
-      dict = null;
-    }
+    if (!dict) return;
+    const rec = dict;
+    dict = null;
+    rec.abort();
   }
   function mic() {
+    const btn = $('#mic');
+    if (!btn) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR || !$('#mic')) return;
-    $('#mic').hidden = false;
-    on('mic', () => {
-      if (dict) {
-        dict.stop();
+    const input = $('#answer');
+    const label = $('#micLabel');
+    const fallback = 'Нажми микрофон на клавиатуре или введи ответ вручную';
+    function state(text, listening = false) {
+      label.textContent = text;
+      btn.setAttribute('aria-pressed', String(listening));
+      input.readOnly = !!dict;
+    }
+    let stopping = false;
+    function reset() {
+      stopping = false;
+      dict = null;
+      state('Надиктовать');
+    }
+    btn.onclick = () => {
+      if (!SR) {
+        input.focus();
+        toast(fallback);
         return;
       }
-      const input = $('#answer'),
-        btn = $('#mic'),
-        prefix = input.value.trim();
-      const rec = (dict = new SR());
-      rec.lang = 'ru-RU';
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.onresult = (e) => {
-        const spoken = Array.from(e.results, (r) => r[0].transcript).join(' ');
-        input.value = (prefix + ' ' + spoken).trim().slice(0, 3000);
-      };
-      rec.onend = () => {
-        btn.textContent = 'Надиктовать';
-        dict = null;
-        input.readOnly = false;
-      };
-      rec.onerror = () => toast('Используй микрофон клавиатуры или введи ответ вручную');
-      try {
-        rec.start();
-        btn.textContent = 'Остановить диктовку';
-        input.readOnly = true;
-      } catch {
-        dict = null;
-        toast('Доступна диктовка с клавиатуры');
+      if (dict) {
+        if (stopping) return;
+        stopping = true;
+        state('Завершаю…');
+        try {
+          dict.stop();
+        } catch {
+          stopMic();
+          reset();
+        }
+        return;
       }
-    });
+      const prefix = input.value.trim();
+      try {
+        const rec = (dict = new SR());
+        rec.lang = 'ru-RU';
+        rec.continuous = true;
+        rec.interimResults = true;
+        state('Включаю микрофон…');
+
+        rec.onstart = rec.onaudiostart = () => {
+          if (dict === rec && !stopping) state('Остановить диктовку', true);
+        };
+        rec.onaudioend = () => {
+          if (dict !== rec) return;
+          stopping = true;
+          state('Завершаю…');
+        };
+        rec.onresult = (e) => {
+          if (dict !== rec) return;
+          const spoken = Array.from(e.results, (r) => r[0].transcript).join(' ');
+          input.value = (prefix + ' ' + spoken).trim().slice(0, 3000);
+        };
+        rec.onend = () => {
+          if (dict === rec) reset();
+        };
+        rec.onerror = (e) => {
+          if (dict !== rec) return;
+          reset();
+          toast(
+            e.error === 'not-allowed'
+              ? 'Нет доступа к микрофону. Разреши доступ или введи ответ вручную.'
+              : fallback,
+          );
+        };
+        rec.start();
+      } catch {
+        reset();
+        toast(fallback);
+      }
+    };
   }
   function render(v) {
     const changedTurn = v.phase === 'play' && (view?.phase !== 'play' || view.seq !== v.seq);
@@ -929,7 +973,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=11#' + code;
+        const url = location.origin + location.pathname + '?v=12#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -1006,13 +1050,11 @@
           '</div><div class="actions">' +
           (mine
             ? c
-              ? '<label for="answer">Твой ответ</label><textarea rows="3" id="answer" placeholder="Напиши или надиктуй…" maxlength="3000"></textarea><p>При диктовке звук может получить сервис распознавания речи. Игра хранит только подтверждённый текст.</p><div class="answer-tools"><button class="alt" id="mic" hidden>Надиктовать</button>' +
-                button('skip', 'Пропустить ход', 'alt') +
-                '</div>' +
+              ? '<label for="answer">Твой ответ</label><textarea rows="3" id="answer" placeholder="Напиши или надиктуй…" maxlength="3000"></textarea><p>При диктовке звук может получить сервис распознавания речи. Игра хранит только подтверждённый текст.</p>' +
+                micButton +
                 button('done', 'Подтвердить ответ')
               : button('roll', 'Бросить кубик')
             : '<p>Слушаем без оценок и советов. Можно просто побыть рядом.</p>') +
-          ((host || mine) && !(mine && c) ? button('skip', 'Пропустить ход', 'alt') : '') +
           (host ? button('end', 'Завершить игру', 'alt') : '') +
           '</div>';
         if (c) {
@@ -1029,19 +1071,16 @@
         mic();
         on('done', () => {
           if (dict) {
-            dict.stop();
+            $('#mic').click();
             toast('Проверь текст и подтверди ещё раз');
             return;
           }
           const text = $('#answer').value.trim();
           if (!text) {
-            toast('Напиши ответ или пропусти ход');
+            toast('Напиши или надиктуй ответ');
             return;
           }
           send('answer', { text });
-        });
-        on('skip', () => {
-          if (confirm('Пропустить этот ход без ответа?')) send('skip');
         });
         on('end', () => {
           if (confirm('Завершить встречу для всех? В отчёты попадут только подтверждённые ответы.'))
