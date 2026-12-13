@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=9');
+    location.replace(location.pathname + '?v=10');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -106,8 +106,8 @@
       return;
     }
     stage.innerHTML =
-      ring() +
-      '<div><small>Игра в кругу</small><h1>Здесь можно<br>быть собой</h1><p>Слушаем друг друга, отвечаем вслух и дарим поддержку. У каждого свой телефон.</p></div><div class="actions">' +
+      '<div class="cover" aria-hidden="true"></div>' +
+      '<div class="intro"><small>Игра в кругу</small><h1>Здесь можно<br>быть собой</h1><p>Слушаем друг друга, отвечаем вслух и дарим поддержку. У каждого свой телефон.</p></div><div class="actions">' +
       button('join', 'Войти по коду') +
       button('host', 'Создать встречу', 'alt') +
       '</div><p>Для ведущей • Не закрывай вкладку во время игры. Отчёты останутся в этом браузере до удаления.</p><div id="history"></div>';
@@ -922,7 +922,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=9#' + code;
+        const url = location.origin + location.pathname + '?v=10#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
