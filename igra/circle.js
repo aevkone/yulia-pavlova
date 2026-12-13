@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=6');
+    location.replace(location.pathname + '?v=7');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -360,6 +360,7 @@
     }
   }
   let offlineWait = false;
+  let preferHttps = false;
   function resume() {
     if (!running || view?.phase === 'done') return;
     if (host) {
@@ -415,6 +416,13 @@
     else if (automatic) message = 'Соединяемся ещё раз…';
     else if (reason === 'relay-404')
       message = 'Встреча не найдена. Отсканируй новый QR-код или открой свежее приглашение.';
+    else if (reason === 'auth')
+      message =
+        'Не удалось выполнить автоматический вход (01). Попробуй другую сеть и нажми «Подключиться снова».';
+    else if (reason === 'module')
+      message = 'Не загрузился модуль игры (02). Открой приглашение в Safari или Chrome.';
+    else if (reason === 'https')
+      message = 'Нет связи с сервисом игры (03). Попробуй другую сеть и нажми «Подключиться снова».';
     else if (reason === 'timeout')
       message =
         'Встреча пока не отвечает. Нажми «Подключиться снова». Вводить данные повторно не нужно.';
@@ -486,6 +494,66 @@
     // The host has confirmed its mailbox before issuing the QR. Use it first.
     // A generation guard prevents an old timeout or connection stealing the new seat.
     let direct = false;
+    let mode = preferHttps ? 'https' : 'stream';
+    let phase = 'module';
+    async function joinViaFirebase() {
+      const currentMode = mode;
+      const active = () => id === generation && running && !direct && mode === currentMode;
+      const fallback = (reason) => {
+        if (!active()) return;
+        if (!reason || reason === 'timeout') reason = phase === 'handshake' ? 'timeout' : phase;
+        if (
+          currentMode === 'stream' &&
+          reason !== 'relay-404' &&
+          (phase === 'stream' || phase === 'handshake')
+        ) {
+          mode = 'https';
+          preferHttps = true;
+          clearTimeout(watchdog);
+          link = null;
+          online = false;
+          stopBackup();
+          joinViaFirebase();
+        } else tryDirect(reason);
+      };
+      const progress = (step) => {
+        if (!active()) return;
+        phase = step;
+        if (!view) {
+          status(step === 'auth' ? 'Входим…' : mode === 'https' ? 'Запасная связь…' : 'Подключение…');
+          const heading = $('#stage h2');
+          if (heading)
+            heading.textContent =
+              step === 'auth'
+                ? 'Входим в игру…'
+                : mode === 'https'
+                  ? 'Пробуем другой способ связи…'
+                  : 'Подключаемся…';
+        }
+        clearTimeout(watchdog);
+        watchdog = setTimeout(
+          () => fallback('timeout'),
+          step === 'handshake' ? (mode === 'stream' ? 7000 : 12000) : 15000,
+        );
+      };
+      progress('module');
+      try {
+        const session = await window.circleRelay({
+          code,
+          https: mode === 'https',
+          progress,
+          onFailure: () => fallback(),
+        });
+        if (!active()) {
+          session.stop();
+          return;
+        }
+        backup = session;
+        attachGuest(session.guest, id, () => fallback());
+      } catch (e) {
+        fallback(e.message === 'relay-404' ? 'relay-404' : undefined);
+      }
+    }
     async function tryDirect(reason = 'network') {
       if (id !== generation || direct || !running) return;
       if (view && attempts < 2) {
@@ -528,18 +596,7 @@
         failed();
       }
     }
-    watchdog = setTimeout(() => tryDirect('timeout'), 18000);
-    try {
-      const session = await window.circleRelay({ code, onFailure: () => tryDirect() });
-      if (id !== generation || direct || !running) {
-        session.stop();
-        return;
-      }
-      backup = session;
-      attachGuest(session.guest, id, () => tryDirect());
-    } catch (e) {
-      tryDirect(e.message);
-    }
+    await joinViaFirebase();
   }
   function acceptGuest(conn) {
     if (!host) {
@@ -814,7 +871,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=6#' + code;
+        const url = location.origin + location.pathname + '?v=7#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
