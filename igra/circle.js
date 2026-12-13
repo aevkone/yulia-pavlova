@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=10');
+    location.replace(location.pathname + '?v=11');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -453,6 +453,8 @@
       } else if (msg.kind === 'state') {
         showOnline();
         me = msg.me;
+        // An older host may still echo outgoing messages to their sender.
+        msg.gifts = msg.gifts.filter((g) => g.to === me);
         render(msg);
       } else if (msg.kind === 'ack') {
         toast(msg.text);
@@ -634,7 +636,8 @@
         online: !!room.local || !!links.get(p.id)?.open,
         count: p.answers.length,
       })),
-      gifts: gifts.filter((g) => g.to === id || g.by === id).slice(-40),
+      // The host view stays on this device. Guests only receive their own inbox.
+      gifts: id === 'host' ? gifts : gifts.filter((g) => g.to === id).slice(-40),
     };
   }
   function publish() {
@@ -772,7 +775,11 @@
       status('На одном телефоне', true);
     }
     if (ack) reply({ kind: 'ack', text: ack, gift: m.kind === 'gift' });
-    publish();
+    if (m.kind === 'gift') {
+      const recipient = links.get(m.to);
+      if (recipient?.open) recipient.send(snapshot(m.to));
+      render(snapshot('host'));
+    } else publish();
   }
   function send(kind, data = {}) {
     const m = { kind, seq: view.seq, ...data };
@@ -922,7 +929,7 @@
       stopMic();
       clearInterval(clock);
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=10#' + code;
+        const url = location.origin + location.pathname + '?v=11#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -1076,7 +1083,7 @@
             '<div class="note">' +
             g.symbol +
             ' ' +
-            (g.by === me ? 'Для ' + esc(person(g.to)) : 'От ' + esc(person(g.by))) +
+            (host ? esc(person(g.by)) + ' → ' + esc(person(g.to)) : 'От ' + esc(person(g.by))) +
             '<p>' +
             esc(g.why) +
             '</p></div>',
