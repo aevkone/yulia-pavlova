@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=15');
+    location.replace(location.pathname + '?v=16');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -140,7 +140,7 @@
     ],
     [
       'Как поддержать',
-      'Если хочется поддержать кого-то в кругу, нажми «Поддержать». Проверь имя, выбери подарок и напиши, за что даришь его.',
+      'Если хочется поддержать кого-то в кругу, нажми «Поддержать». Выбери имя и подарок. Если захочешь, добавь пару слов.',
       '<strong>Кого поддержим?</strong><div class="demo-input">Мария ▾</div><div class="demo-gifts">⭐　❤️　🤗</div><div class="demo-input">Спасибо за твою искренность!</div><b>Подарить</b>',
       'Подарок увидим только я и тот человек, которого ты выбрала. Свои подарки ты найдёшь внизу экрана.',
     ],
@@ -854,13 +854,8 @@
       room.phase = 'done';
     } else if (m.kind === 'gift' && playing) {
       const why = clean(m.why, 220);
-      if (
-        id === m.to ||
-        !ps.some((p) => p.id === m.to) ||
-        !['⭐', '❤️', '🤗'].includes(m.symbol) ||
-        !why
-      )
-        return fail('Выбери получателя и напиши пару слов');
+      if (id === m.to || !ps.some((p) => p.id === m.to) || !['⭐', '❤️', '🤗'].includes(m.symbol))
+        return fail('Выбери получателя и подарок');
       if (room.gifts.some((g) => g.by === id && g.to === m.to && g.seq === room.seq))
         return fail('Ты уже поддержал(а) этого человека на этом ходу');
       room.gifts.push({ by: id, to: m.to, why, symbol: m.symbol, seq: room.seq });
@@ -1070,7 +1065,12 @@
       const base = overwrite ? '' : original.trimEnd();
       if (base.length + 1 >= input.maxLength)
         return micNotice('Поле заполнено. Сократи ответ или запиши заново.');
+      if (overwrite) input.value = '';
       if (!SR) {
+        if (overwrite) {
+          previous = original;
+          idle();
+        }
         input.focus();
         input.setSelectionRange(overwrite ? 0 : original.length, original.length);
         micNotice(fallback);
@@ -1404,7 +1404,7 @@
       clearInterval(clock);
       $('#finishActions').replaceChildren();
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=15#' + code;
+        const url = location.origin + location.pathname + '?v=16#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -1571,9 +1571,8 @@
             g.symbol +
             ' ' +
             (host ? esc(person(g.by)) + ' → ' + esc(person(g.to)) : 'От ' + esc(person(g.by))) +
-            '<p>' +
-            esc(g.why) +
-            '</p></div>',
+            (g.why ? '<p>' + esc(g.why) + '</p>' : '') +
+            '</div>',
         )
         .join('');
     on('cheer', () => {
@@ -1589,7 +1588,6 @@
   $('#giftform').onsubmit = (e) => {
     e.preventDefault();
     const why = $('#why').value.trim();
-    if (!why) return;
     send('gift', { to: $('#recipient').value, why, symbol: new FormData(e.target).get('symbol') });
     if (host) {
       $('#gift').close();
