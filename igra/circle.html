@@ -9,22 +9,30 @@
     <title>В кругу · Юлия Павлова</title>
     <link rel="icon" href="../favicon.svg" />
     <link rel="stylesheet" href="style.css?v=15" />
-    <link rel="stylesheet" href="circle.css?v=12" />
+    <link rel="stylesheet" href="circle.css?v=13" />
   </head>
   <body>
     <main id="circle">
       <header>
         <a href="./" id="home"><img src="../favicon.svg" width="31" height="31" alt="" />Юлия Павлова</a
         ><span id="status" role="status">В кругу</span>
+        <button id="openRules" aria-haspopup="dialog" type="button"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></svg>Правила игры</button>
       </header>
       <section id="network" role="status" hidden>
         <p id="network-text"></p>
         <button id="retry" class="alt">Подключиться снова</button>
       </section>
       <div id="stage"></div>
+      <section id="journal" aria-label="Мысли после хода"></section>
+      <div id="finishActions"></div>
       <div id="support"></div>
       <footer><span id="meta"></span><button id="leave" hidden>Выйти</button></footer>
     </main>
+    <dialog id="rules" aria-labelledby="rulesTitle">
+      <div class="between"><small id="ruleCount"></small><button type="button" id="closeRules" aria-label="Закрыть правила">✕</button></div>
+      <div id="ruleContent" aria-live="polite"></div>
+      <div class="between"><button class="alt" id="prevRule">Назад</button><button class="main" id="nextRule">Дальше</button></div>
+    </dialog>
     <dialog id="local">
       <form id="localForm">
         <small>Личная встреча</small>
@@ -93,6 +101,7 @@
     <script src="vendor/qrcode.js"></script>
     <script src="cards.js?v=8"></script>
     <script src="circle-relay.js?v=7"></script>
-    <script src="circle.js?v=12"></script>
+    <script src="circle-review.js?v=13"></script>
+    <script src="circle.js?v=13"></script>
   </body>
 </html>

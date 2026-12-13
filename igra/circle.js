@@ -70,7 +70,7 @@
   function leave() {
     if (
       !host &&
-      view?.phase === 'play' &&
+      ['play', 'review'].includes(view?.phase) &&
       !confirm('Если уйдёшь, несохранённый ответ пропадёт. Выйти?')
     )
       return;
@@ -80,11 +80,11 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=12');
+    location.replace(location.pathname + '?v=13');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
-    if ((host && room?.phase !== 'done') || view?.phase === 'play') {
+    if ((host && room?.phase !== 'done') || ['play', 'review'].includes(view?.phase)) {
       e.preventDefault();
       leave();
     }
@@ -99,6 +99,87 @@
       '<b></b></div>'
     );
   }
+
+  // The examples use fictional names only, never live participant data.
+  const rules = [
+    [
+      'Зачем мы играем',
+      'Сегодня мы по очереди будем бросать кубик и отвечать на вопросы. Попробуем заметить, что для нас важно, что повторяется и какой шаг хочется сделать после игры.',
+      '<div class="demo-die">⚄</div><b>Кубик → карточка → ответ</b>',
+      'Здесь нет правильных ответов. Говори только о том, чем готова поделиться. Всё личное оставляем в нашем кругу.',
+    ],
+    [
+      'Как войти',
+      'Открой камеру телефона, наведи её на мой QR-код и нажми на ссылку. Или открой приглашение, которое я пришлю. Во время игры нужен интернет.',
+      '<span>Имя или псевдоним</span><div class="demo-input">Анна</div><span>С чем ты сегодня пришла?</span><div class="demo-input">Хочу научиться говорить «нет»</div><b>Войти в круг</b>',
+      'Введи имя. По желанию напиши, с чем пришла. Прочитай условия, отметь согласие и нажми «Войти в круг». Я начну игру, когда все войдут.',
+    ],
+    [
+      'Чей сейчас ход?',
+      'Посмотри наверх. Там написано, кто ходит сейчас и кто будет следующим. Порядок виден по цифрам рядом с именами.',
+      '<small>Круг 1 · ход 2 из 3</small><strong>Сейчас ходит Мария</strong><span>→ Следующий ход твой</span><div class="demo-seats"><span>1 Анна ✓</span><b>2 Мария</b><span>3 Ира · ты</span></div>',
+      'Здесь Анна уже ответила. Сейчас ходит Мария. Ира будет следующей. Когда очередь дойдёт до тебя, появится надпись «Твой ход».',
+    ],
+    [
+      'Брось кубик',
+      'Когда увидишь «Твой ход», нажми «Бросить кубик». Кубик выберет тему. Тебе откроется карточка с началом фразы.',
+      '<strong>Твой ход</strong><b>Бросить кубик</b><div class="demo-paper"><small>Отношения</small>Мне сложно сказать «нет», когда…</div>',
+      'Прочитай фразу и продолжи её вслух своими словами. На экране идёт минута. Если времени не хватило, спокойно закончи мысль.',
+    ],
+    [
+      'Сохрани свой ответ',
+      'Запиши свой ответ на телефоне. Можешь напечатать его или нажать на микрофон. Дождись трёх точек и говори.',
+      '<div class="demo-input">…меня о чём-то просят близкие.</div><div class="demo-mic">🎙 Остановить диктовку ···</div><b>Подтвердить ответ</b>',
+      'Останови диктовку, проверь текст и нажми «Подтвердить ответ». Ход перейдёт дальше. Если микрофон не работает, попробуй микрофон клавиатуры.',
+    ],
+    [
+      'Пока ходит другой',
+      'Слушаем друг друга, не перебиваем и не даём советов. После твоего хода появится окно «Мои мысли». Можешь записать, что ты почувствовала и что для тебя значит твой вопрос.',
+      '<strong>Мои мысли · круг 1</strong><div class="demo-input">Я заметила, как мне важно…</div><b>Сохранить для Юли</b><span>Пропустить комментарий</span>',
+      'Эту запись увижу только я. Если пока нечего добавить, пропусти комментарий. Дождись своей очереди и переходи к следующему броску.',
+    ],
+    [
+      'Как поддержать',
+      'Если хочется поддержать кого-то в кругу, нажми «Поддержать». Проверь имя, выбери подарок и напиши, за что даришь его.',
+      '<strong>Кого поддержим?</strong><div class="demo-input">Мария ▾</div><div class="demo-gifts">⭐　❤️　🤗</div><div class="demo-input">Спасибо за твою искренность!</div><b>Подарить</b>',
+      'Подарок увидим только я и тот человек, которого ты выбрала. Свои подарки ты найдёшь внизу экрана.',
+    ],
+    [
+      'Как закончим игру',
+      'Число кругов я выберу по ходу игры. Когда я завершу игру, ответь на два вопроса текстом или голосом.',
+      '<strong>Что ещё ты заметила сегодня во время игры?</strong><strong>Каким будет твой первый шаг после игры?</strong><b>Отправить ответы Юле</b><span>Завершить без комментариев</span>',
+      'Ответы увижу только я. Можно закончить без комментариев. Твой разбор я зачитаю только с твоего разрешения.',
+    ],
+  ];
+  let ruleIndex = 0;
+  function showRule(i) {
+    ruleIndex = i;
+    const [title, lead, demo, tip] = rules[i];
+    $('#ruleCount').textContent = 'Правила игры · ' + (i + 1) + ' из ' + rules.length;
+    $('#ruleContent').innerHTML =
+      '<h2 id="rulesTitle">' +
+      title +
+      '</h2><p>' +
+      lead +
+      '</p><div class="rule-demo"><small>Пример экрана</small>' +
+      demo +
+      '</div><p>' +
+      tip +
+      '</p>';
+    $('#prevRule').disabled = i === 0;
+    $('#nextRule').textContent = i === rules.length - 1 ? 'Понятно' : 'Дальше';
+    $('#ruleContent').scrollTop = 0;
+  }
+  on('openRules', () => {
+    showRule(0);
+    $('#rules').showModal();
+  });
+  on('closeRules', () => $('#rules').close());
+  on('prevRule', () => showRule(ruleIndex - 1));
+  on('nextRule', () =>
+    ruleIndex === rules.length - 1 ? $('#rules').close() : showRule(ruleIndex + 1),
+  );
+
   async function home() {
     const invite = codeOf(location.hash.slice(1));
     if (valid(invite)) {
@@ -163,7 +244,7 @@
       (invite
         ? ''
         : '<label>Код встречи<input id="code" required maxlength="12" placeholder="XXXXX XXXXX" autocapitalize="characters" autocomplete="off"></label>') +
-      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Текст запроса и ответов получит ведущая. Телефон шифрует ответы до отправки. Они передаются через Google Firebase (Бельгия) или напрямую. Ведущая сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
+      '<label>Имя или псевдоним<input id="name" required maxlength="24" autocomplete="off"></label><label>С чем ты сегодня пришла или пришёл?<textarea id="query" rows="3" maxlength="600" placeholder="Мой запрос"></textarea></label><p>В кругу видны имя, тема и карточка. Ответы произносим вслух. Запрос, ответы, личные заметки и итоги увидит только ведущая. Телефон шифрует ответы до отправки. Они передаются через Google Firebase (Бельгия) или напрямую. Ведущая сохранит отдельный отчёт на своём телефоне и сможет передать его Юле и её помощнице в закрытый архив Telegram.</p><label><input type="checkbox" required> Я согласен(на) с этим и с <a href="../soglasie.html" target="_blank">обработкой данных</a></label>' +
       button('enterBtn', 'Войти в круг') +
       '</form>';
     if (form) {
@@ -218,7 +299,7 @@
       return;
     }
     render(snapshot(me));
-    if (r.phase === 'play' && r.local) {
+    if (r.phase !== 'done' && r.local) {
       status('На одном телефоне', true);
       keepAwake();
       return;
@@ -622,9 +703,27 @@
   }
   function snapshot(id) {
     const { phase, round, turn, card, seq, players, gifts } = room;
+    const owner = room.local ? players[0] : players.find((p) => p.id === id);
+    const last = owner?.answers.at(-1);
     return {
       kind: 'state',
       me: id,
+      // Only this seat receives its own question and save confirmations.
+      mine: owner
+        ? {
+            submitted: !!owner.final,
+            skipped: !!owner.final?.skipped,
+            saved: owner.answers.flatMap((a, i) => (a.reflection || a.reflectionSkipped ? [i] : [])),
+            last: last?.question
+              ? {
+                  index: owner.answers.length - 1,
+                  round: last.round,
+                  theme: last.theme,
+                  question: last.question,
+                }
+              : null,
+          }
+        : null,
       phase,
       round,
       seq,
@@ -664,6 +763,7 @@
       cur = ps[room.turn],
       playing = room.phase === 'play',
       isPlayer = cur && (cur.id === id || (room.local && id === 'host'));
+    const participant = room.local && id === 'host' ? ps[0] : ps.find((p) => p.id === id);
     let ack = '';
     if (m.kind === 'join' && conn && !id) {
       if (room.local) return fail('Встреча уже началась', true);
@@ -716,10 +816,42 @@
       room.phase = 'play';
       room.seq++;
     } else if (m.kind === 'end' && id === 'host' && playing) {
-      room.phase = 'done';
-      lock?.release();
+      room.phase = 'review';
+      room.reviewStarted = true;
       room.card = null;
       room.seq++;
+    } else if (m.kind === 'omitReflection' && playing && participant) {
+      const answer = Number.isInteger(m.index) && participant.answers[m.index];
+      if (!answer?.question || answer.reflection) return fail('Заметка уже сохранена');
+      answer.reflectionSkipped = true;
+    } else if (m.kind === 'reflection' && playing && participant) {
+      const answer = Number.isInteger(m.index) && participant.answers[m.index];
+      const text = clean(m.text, 3000);
+      if (!answer?.question || !text || answer.reflection || answer.reflectionSkipped)
+        return fail('Проверь заметку к карточке');
+      answer.reflection = text;
+      ack = 'Заметка сохранена у ведущей';
+    } else if (m.kind === 'omitFinal' && room.phase === 'review' && participant && !participant.final) {
+      participant.final = { skipped: true };
+      if (ps.every((p) => p.final)) room.phase = 'done';
+    } else if (m.kind === 'final' && room.phase === 'review' && participant && !participant.final) {
+      const noticed = clean(m.noticed, 3000),
+        step = clean(m.step, 3000);
+      if (!Array.isArray(m.notes) || m.notes.length > participant.answers.length)
+        return fail('Проверь заметки');
+      const notes = m.notes.filter(
+        (n) =>
+          Number.isInteger(n?.index) &&
+          participant.answers[n.index]?.question &&
+          !participant.answers[n.index].reflectionSkipped &&
+          clean(n.text, 3000),
+      );
+      if (!noticed && !step && !notes.length) return fail('Напиши или надиктуй ответ');
+      for (const n of notes) participant.answers[n.index].reflection ||= clean(n.text, 3000);
+      participant.final = { noticed, step };
+      if (ps.every((p) => p.final)) room.phase = 'done';
+    } else if (m.kind === 'finish' && room.phase === 'review' && id === 'host') {
+      room.phase = 'done';
     } else if (m.kind === 'gift' && playing) {
       const why = clean(m.why, 220);
       if (
@@ -772,7 +904,11 @@
       status('На одном телефоне', true);
     }
     if (ack) reply({ kind: 'ack', text: ack, gift: m.kind === 'gift' });
-    if (m.kind === 'gift') {
+    if (room.phase === 'done') lock?.release();
+    if (m.kind === 'reflection' || m.kind === 'omitReflection') {
+      if (conn?.open) conn.send(snapshot(id));
+      else if (!conn) render(snapshot('host'));
+    } else if (m.kind === 'gift') {
       const recipient = links.get(m.to);
       if (recipient?.open) recipient.send(snapshot(m.to));
       render(snapshot('host'));
@@ -868,27 +1004,30 @@
     );
   }
 
-  const micButton = `<button type="button" class="alt" id="mic" aria-pressed="false">
+  const micButton = (
+    id = 'mic',
+  ) => `<button type="button" class="alt dictate" id="${id}" aria-pressed="false">
     <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <rect x="9" y="2" width="6" height="13" rx="3"/>
       <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>
     </svg>
-    <span id="micLabel" aria-live="polite">Надиктовать</span>
+    <span class="micLabel" aria-live="polite">Надиктовать</span>
     <span class="voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
   </button>`;
-  let dict;
+  let dict, activeMic;
   function stopMic() {
     if (!dict) return;
     const rec = dict;
     dict = null;
+    activeMic = null;
     rec.abort();
   }
-  function mic() {
-    const btn = $('#mic');
+  function mic(id = 'mic', field = 'answer') {
+    const btn = document.getElementById(id);
     if (!btn) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const input = $('#answer');
-    const label = $('#micLabel');
+    const input = document.getElementById(field);
+    const label = btn.querySelector('.micLabel');
     const fallback = 'Нажми микрофон на клавиатуре или введи ответ вручную';
     function state(text, listening = false) {
       label.textContent = text;
@@ -898,7 +1037,7 @@
     let stopping = false;
     function reset() {
       stopping = false;
-      dict = null;
+      dict = activeMic = null;
       state('Надиктовать');
     }
     btn.onclick = () => {
@@ -908,6 +1047,11 @@
         return;
       }
       if (dict) {
+        if (activeMic !== btn) {
+          activeMic.click();
+          toast('Проверь текст и нажми на второй микрофон ещё раз');
+          return;
+        }
         if (stopping) return;
         stopping = true;
         state('Завершаю…');
@@ -921,6 +1065,7 @@
       }
       const prefix = input.value.trim();
       try {
+        activeMic = btn;
         const rec = (dict = new SR());
         rec.lang = 'ru-RU';
         rec.continuous = true;
@@ -959,21 +1104,232 @@
       }
     };
   }
+  const journal = $('#journal');
+  const questions = [
+    'Что ещё ты заметила сегодня во время игры?',
+    'Каким будет твой первый шаг после игры?',
+  ];
+
+  function noteHint(entry, mine) {
+    entry.querySelector('p').textContent =
+      'Заметку увидит только ведущая. Если пока нечего добавить или не хочется делиться, ' +
+      (mine ? 'переходи к своему броску.' : 'пропусти комментарий и дождись своего хода.');
+    entry.querySelector('.omit').textContent = mine
+      ? 'Перейти к своему броску'
+      : 'Пропустить комментарий';
+    entry.querySelector('label').textContent =
+      (mine
+        ? 'Запиши, что ты чувствуешь и о чём думаешь. '
+        : 'Пока ходит другой участник, запиши, что ты чувствуешь и о чём думаешь. ') +
+      'Что для тебя значат эта тема и этот вопрос?';
+  }
+  // Keep the editor mounted while the next player rolls, answers or reconnects.
+  function renderJournal(v, mine) {
+    const reviewing = v.phase === 'review';
+    const own = v.mine;
+    if (!own || own.submitted || !(v.phase === 'play' || reviewing)) {
+      journal.replaceChildren();
+      return;
+    }
+    const last = own.last;
+    for (const entry of [...journal.children]) {
+      const i = Number(entry.dataset.index);
+      const empty = !entry.querySelector('textarea').value.trim();
+      if (
+        own.saved.includes(i) ||
+        (empty && ((reviewing && !entry.dataset.final) || (!reviewing && last?.index !== i)))
+      ) {
+        entry.remove();
+      } else if (reviewing) {
+        entry.dataset.final = '1';
+        entry.querySelector('.omit').textContent = 'Пропустить комментарий';
+        entry.open = true;
+        entry.querySelector('button').hidden = true;
+        entry.querySelector('label').textContent = 'Твои мысли после этой карточки';
+        entry.querySelector('p').textContent =
+          'Эта заметка уйдёт Юле вместе с итогами. Можно дополнить её или стереть.';
+      } else if (last?.index !== i && !entry.hasAttribute('data-past')) {
+        entry.dataset.past = '1';
+        entry.open = false;
+      }
+    }
+    journal.hidden = !reviewing && mine && !!v.card;
+    if (!reviewing) {
+      for (const entry of journal.children) noteHint(entry, mine);
+    }
+    if (reviewing) {
+      const submit = $('#submitFinal');
+      if (submit)
+        submit.textContent = journal.childElementCount
+          ? 'Отправить ответы и заметки Юле'
+          : 'Отправить ответы Юле';
+      return;
+    }
+    if (!last || own.saved.includes(last.index) || $('#thought' + last.index)) return;
+    const entry = document.createElement('details');
+    entry.className = 'thought';
+    entry.open = true;
+    entry.dataset.index = last.index;
+    const id = 'thought' + last.index;
+    entry.innerHTML =
+      '<summary>Мои мысли · круг ' +
+      last.round +
+      '</summary>' +
+      '<div class="previous">' +
+      esc(DECKS[last.theme].title) +
+      ' · ' +
+      esc(last.question) +
+      '</div>' +
+      '<label for="' +
+      id +
+      '">' +
+      '</label>' +
+      '<textarea rows="2" maxlength="3000" id="' +
+      id +
+      '" placeholder="Мои ощущения и мысли…"></textarea>' +
+      '<p></p><button class="alt">Сохранить для Юли</button><button type="button" class="omit">Пропустить комментарий</button>';
+    journal.prepend(entry);
+    noteHint(entry, mine);
+    entry.querySelector('.omit').onclick = () => {
+      if (
+        entry.querySelector('textarea').value.trim() &&
+        !confirm('Пропустить комментарий? Этот черновик не попадёт в отчёт.')
+      )
+        return;
+      if (view.phase === 'review') {
+        entry.remove();
+        renderJournal(view, false);
+        return;
+      }
+      send('omitReflection', { index: last.index });
+      if ($('#roll')) $('#roll').focus();
+    };
+    entry.querySelector('button').onclick = () => {
+      const text = entry.querySelector('textarea').value.trim();
+      if (!text) return toast('Сначала напиши заметку');
+      send('reflection', { index: last.index, text });
+    };
+  }
+  function finishEarly() {
+    if (confirm('Закрыть сбор ответов? В отчёты попадёт только то, что уже сохранено.')) send('finish');
+  }
+  function review(v) {
+    if (host && !room.local) {
+      stage.innerHTML =
+        '<div><small>Итоги игры</small><h1>Финальные ответы</h1><p>Оставь встречу открытой. Когда все ответят, появятся отдельные отчёты. Если кто-то ушёл, можно завершить сбор раньше.</p></div><div id="progress" aria-live="polite"></div>' +
+        button('finishEarly', 'Завершить сбор и открыть отчёты', 'alt');
+      on('finishEarly', finishEarly);
+      return;
+    }
+    if (v.mine?.submitted) {
+      stage.innerHTML =
+        ring() +
+        '<div><small>Итоги игры</small><h1>Спасибо за доверие</h1><p>' +
+        (v.mine.skipped
+          ? 'Ты завершила игру без финальных комментариев.'
+          : 'Твои ответы сохранены у ведущей.') +
+        ' Ждём остальных участников.</p></div>';
+      return;
+    }
+    stage.innerHTML =
+      '<div><small>Итоги игры</small><h1>Два вопроса напоследок</h1><p>Напиши или надиктуй ответы. Я добавлю их в твой личный отчёт. Другие игроки его не увидят.</p></div>' +
+      questions
+        .map(
+          (text, i) =>
+            '<div class="closing"><label for="final' +
+            i +
+            '">' +
+            text +
+            '</label><textarea rows="3" maxlength="3000" placeholder="Мой ответ…" id="final' +
+            i +
+            '"></textarea>' +
+            micButton('mic' + i) +
+            '</div>',
+        )
+        .join('') +
+      '<p class="voice-info">При диктовке звук может получить сервис распознавания речи. В отчёт попадёт только отправленный текст.</p>';
+    questions.forEach((_, i) => mic('mic' + i, 'final' + i));
+    $('#finishActions').innerHTML =
+      button('submitFinal', 'Отправить ответы Юле') +
+      '<p>Если тебе пока нечего добавить или не хочется делиться, можно закончить игру без комментариев.</p><button type="button" class="omit" id="omitFinal">Завершить без комментариев</button>';
+    on('omitFinal', () => {
+      if (dict) {
+        activeMic.click();
+        return toast('Проверь текст перед завершением');
+      }
+      if (
+        [...document.querySelectorAll('.closing textarea, #journal textarea')].some((t) =>
+          t.value.trim(),
+        ) &&
+        !confirm('Закончить без комментариев? Неотправленные ответы и заметки не попадут в отчёт.')
+      )
+        return;
+      send('omitFinal');
+    });
+    on('submitFinal', () => {
+      if (dict) {
+        activeMic.click();
+        return toast('Проверь текст и подтверди ещё раз');
+      }
+      const [noticed, step] = questions.map((_, i) => $('#final' + i).value.trim());
+      const notes = [...journal.children]
+        .map((entry) => ({
+          index: Number(entry.dataset.index),
+          text: entry.querySelector('textarea').value.trim(),
+        }))
+        .filter((n) => n.text);
+      if (!noticed && !step && !notes.length) return toast('Напиши или надиктуй ответ');
+      if ((!noticed || !step) && !confirm('Остались пустые поля. Отправить только заполненные ответы?'))
+        return;
+      if (new TextEncoder().encode(JSON.stringify({ noticed, step, notes })).length > 47000) {
+        return toast('Текст слишком длинный. Сократи заметки и отправь ещё раз.');
+      }
+      send('final', { noticed, step, notes });
+    });
+  }
+  function reviewProgress() {
+    const total = room.players.length;
+    const received = room.players.filter((p) => p.final).length;
+    $('#progress').innerHTML =
+      '<h2>Завершили ' +
+      received +
+      ' из ' +
+      total +
+      '</h2>' +
+      room.players
+        .map(
+          (p) =>
+            '<div class="note between"><b>' +
+            esc(p.name) +
+            '</b><span>' +
+            (p.final?.skipped
+              ? 'Без комментариев'
+              : p.final
+                ? '✓ Сохранено'
+                : links.get(p.id)?.open
+                  ? 'Ждём ответ'
+                  : 'Нет связи') +
+            '</span></div>',
+        )
+        .join('');
+  }
+
   function render(v) {
     const changedTurn = v.phase === 'play' && (view?.phase !== 'play' || view.seq !== v.seq);
     const showOrder = $('#order')?.open;
     view = v;
     const cur = v.players[v.turn],
       mine = cur?.id === me || (host && room.local);
-    const key = [v.phase, v.seq, v.card?.at, me].join('.');
+    const key = [v.phase, v.seq, v.card?.at, me, v.mine?.submitted].join('.');
     $('#meta').textContent =
       host && !room.local ? 'Встреча ' + code.slice(0, 5) + ' ' + code.slice(5) : '';
     if (key !== lastRender || v.phase === 'lobby') {
       lastRender = key;
       stopMic();
       clearInterval(clock);
+      $('#finishActions').replaceChildren();
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=12#' + code;
+        const url = location.origin + location.pathname + '?v=13#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -1051,7 +1407,7 @@
           (mine
             ? c
               ? '<label for="answer">Твой ответ</label><textarea rows="3" id="answer" placeholder="Напиши или надиктуй…" maxlength="3000"></textarea><p>При диктовке звук может получить сервис распознавания речи. Игра хранит только подтверждённый текст.</p>' +
-                micButton +
+                micButton() +
                 button('done', 'Подтвердить ответ')
               : button('roll', 'Бросить кубик')
             : '<p>Слушаем без оценок и советов. Можно просто побыть рядом.</p>') +
@@ -1083,9 +1439,17 @@
           send('answer', { text });
         });
         on('end', () => {
-          if (confirm('Завершить встречу для всех? В отчёты попадут только подтверждённые ответы.'))
+          if (
+            confirm(
+              'Перейти к двум финальным вопросам? Текущая карточка закроется. В отчёт попадут подтверждённые ответы.',
+            )
+          )
             send('end');
         });
+      } else if (v.phase === 'review') {
+        $('#gift').close();
+        window.scrollTo(0, 0);
+        review(v);
       } else {
         running = false;
         hideNetwork();
@@ -1099,16 +1463,25 @@
           (host ? 'Отчёты по участникам' : 'Спасибо за доверие') +
           '</h1><p>' +
           (host
-            ? 'Выбери имя. Каждый отчёт можно передать в закрытый архив отдельно.'
-            : 'Что ты заметил(а) сегодня? Каким будет твой первый шаг?') +
+            ? 'Нажми на имя, чтобы открыть ответы. Под ним найдёшь разбор. Перед чтением вслух спроси разрешение и сверь наблюдения с ответами.'
+            : v.mine?.skipped
+              ? 'Ты завершила игру без финальных комментариев.'
+              : v.mine?.submitted
+                ? 'Твои ответы сохранены у ведущей.'
+                : 'Ведущая завершила встречу.') +
           '</p></div>';
+        if ($('#rules').open) $('#rules').close();
         if (host) reports();
+        window.scrollTo(0, 0);
       }
     }
+    renderJournal(v, mine);
+    if (v.phase === 'review' && host && !room.local) reviewProgress();
     if ($('#seats')) {
       $('#seats').innerHTML = members();
       if ($('#order') && showOrder) $('#order').open = true;
-      if (changedTurn && !$('#gift').open) window.scrollTo(0, 0);
+      if (changedTurn && !$('#gift').open && !journal.contains(document.activeElement))
+        window.scrollTo(0, 0);
     }
     support.innerHTML =
       (v.phase === 'play' && ((host && !room.local) || v.players.length > 1)
@@ -1161,11 +1534,85 @@
         'Круг ' + a.round + (a.theme ? ' · ' + DECKS[a.theme].title : ''),
         a.question || 'Без карточки',
         a.answer,
+        ...(a.reflection ? ['Мысли и ощущения после хода', a.reflection] : []),
         '',
       );
     }
-    if (!p.answers.length) lines.push('Ответов пока нет.');
+    if (!p.answers.length) lines.push('Нет ответов на карточки.');
+    if (p.final?.skipped) lines.push('Игра завершена без финальных комментариев.');
+    else if (p.final)
+      lines.push(
+        'ИТОГИ ИГРЫ',
+        questions[0],
+        p.final.noticed || 'Без ответа',
+        '',
+        questions[1],
+        p.final.step || 'Без ответа',
+      );
+    else if (room.reviewStarted) lines.push('Финальные ответы не получены.');
     return lines.join('\n');
+  }
+  function reviewPanel(player, i) {
+    if (!window.circleReview) {
+      const error = document.createElement('p');
+      error.textContent = 'Разбор не загрузился. Открой сохранённую встречу ещё раз. Ответы сохранены.';
+      return [error];
+    }
+    const guide = window.circleReview(player, DECKS);
+    const panel = document.createElement('section');
+    panel.className = 'reading';
+    panel.id = 'reading' + i;
+    panel.hidden = true;
+    const sections = (rows) =>
+      rows.map(([title, text]) => '<h3>' + esc(title) + '</h3><p>' + esc(text) + '</p>').join('');
+    panel.innerHTML =
+      '<small>Разбор для Юли</small><h2>' +
+      esc(player.name) +
+      '</h2>' +
+      (guide.internal.length
+        ? '<div class="private-guide"><small>Лично · не читать в группе</small>' +
+          sections(guide.internal) +
+          '</div>'
+        : '') +
+      (guide.speech.length
+        ? '<div class="speech"><small>Для чтения с согласия участника</small>' +
+          sections(guide.speech) +
+          '</div>'
+        : '') +
+      (guide.invite
+        ? '<div class="contact"><p>' +
+          esc(guide.invitation) +
+          '</p><a class="main" href="https://t.me/YUA1325" target="_blank" rel="noopener noreferrer">Telegram · @YUA1325</a></div>'
+        : '');
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'main review-toggle';
+    toggle.textContent = 'Показать разбор';
+    toggle.setAttribute('aria-controls', panel.id);
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.onclick = () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute('aria-expanded', String(!panel.hidden));
+      toggle.textContent = panel.hidden ? 'Показать разбор' : 'Скрыть разбор';
+      toggle.scrollIntoView({ block: 'start' });
+    };
+    if (guide.speech.length) {
+      const copy = document.createElement('button');
+      copy.className = 'alt';
+      copy.textContent = 'Скопировать текст для участника';
+      copy.onclick = async () => {
+        const lines = guide.speech.map(([title, text]) => title + '\n' + text);
+        if (guide.invite) lines.push(guide.invitation + '\nhttps://t.me/YUA1325');
+        try {
+          await navigator.clipboard.writeText(lines.join('\n\n'));
+          toast('Скопирован текст без личных заметок');
+        } catch {
+          toast('Выдели текст для участника и скопируй вручную');
+        }
+      };
+      panel.append(copy);
+    }
+    return [toggle, panel];
   }
   function reports() {
     room.players.forEach((p, i) => {
@@ -1183,7 +1630,10 @@
         button('share' + i, 'Передать в Telegram') +
         button('save' + i, 'Сохранить файл', 'alt') +
         button('copy' + i, 'Скопировать', 'alt');
-      stage.append(el);
+      const unit = document.createElement('article');
+      unit.className = 'report-unit';
+      unit.append(el, ...reviewPanel(p, i));
+      stage.append(unit);
       const file = new File(
         [text],
         'Игра-' + (i + 1) + '-' + p.name.replace(/[^а-яёa-z0-9 -]/gi, '') + '.txt',
