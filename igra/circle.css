@@ -583,6 +583,37 @@ footer:has(#leave[hidden]):has(#meta:empty) {
 .actions:has(#answer) {
   gap: 8px;
 }
+.dictation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.dictation button {
+  margin: 0;
+  min-width: 0;
+}
+.dictation .alt {
+  flex: 1;
+  padding-inline: 6px;
+}
+.dictation .replace-voice {
+  background: #332823;
+  color: #ffc2ac;
+  border: 1px solid #765144;
+}
+.dictation:has(.replace-voice:not([hidden])) .alt {
+  font-size: clamp(14px, 4vw, 16px);
+  gap: 5px;
+}
+.dictation .undo-voice {
+  flex-basis: 100%;
+  min-height: 40px;
+  color: #ffc2ac;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .dictate {
   display: flex;
   align-items: center;

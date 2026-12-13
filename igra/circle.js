@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=13');
+    location.replace(location.pathname + '?v=14');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -130,7 +130,7 @@
       'Сохрани свой ответ',
       'Запиши свой ответ на телефоне. Можешь напечатать его или нажать на микрофон. Дождись трёх точек и говори.',
       '<div class="demo-input">…меня о чём-то просят близкие.</div><div class="demo-mic">🎙 Остановить диктовку ···</div><b>Подтвердить ответ</b>',
-      'Останови диктовку, проверь текст и нажми «Подтвердить ответ». Ход перейдёт дальше. Если микрофон не работает, попробуй микрофон клавиатуры.',
+      'Останови диктовку. Чтобы добавить мысль, нажми «Дозаписать». Чтобы заменить весь ответ, нажми «Записать заново». Проверь текст и нажми «Подтвердить ответ».',
     ],
     [
       'Пока ходит другой',
@@ -1004,105 +1004,179 @@
     );
   }
 
-  const micButton = (
-    id = 'mic',
-  ) => `<button type="button" class="alt dictate" id="${id}" aria-pressed="false">
-    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-      <rect x="9" y="2" width="6" height="13" rx="3"/>
-      <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>
-    </svg>
-    <span class="micLabel" aria-live="polite">Надиктовать</span>
-    <span class="voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-  </button>`;
-  let dict, activeMic;
+  const micButton = (id = 'mic') => `<div class="dictation">
+    <button type="button" class="alt dictate" id="${id}" aria-pressed="false">
+      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <rect x="9" y="2" width="6" height="13" rx="3"/>
+        <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>
+      </svg>
+      <span class="micLabel" aria-live="polite">Надиктовать</span>
+      <span class="voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    </button>
+    <button type="button" class="alt replace-voice" hidden>Записать заново</button>
+    <button type="button" class="undo-voice" hidden>Вернуть прежний текст</button>
+  </div>`;
+  let dict;
   function stopMic() {
-    if (!dict) return;
-    const rec = dict;
-    dict = null;
-    activeMic = null;
-    rec.abort();
+    dict?.cancel();
   }
   function mic(id = 'mic', field = 'answer') {
     const btn = document.getElementById(id);
     if (!btn) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const input = document.getElementById(field);
     const label = btn.querySelector('.micLabel');
+    const replace = btn.parentElement.querySelector('.replace-voice');
+    const undo = btn.parentElement.querySelector('.undo-voice');
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const fallback = 'Нажми микрофон на клавиатуре или введи ответ вручную';
-    function state(text, listening = false) {
-      label.textContent = text;
-      btn.setAttribute('aria-pressed', String(listening));
-      input.readOnly = !!dict;
+    let previous = null;
+    let lastMicNotice;
+    function micNotice(text) {
+      toast(text);
+      lastMicNotice = noticeTimer;
     }
-    let stopping = false;
-    function reset() {
-      stopping = false;
-      dict = activeMic = null;
-      state('Надиктовать');
+    function idle() {
+      const hasText = !!input.value.trim();
+      btn.disabled = false;
+      btn.setAttribute('aria-pressed', 'false');
+      label.textContent = hasText ? 'Дозаписать' : 'Надиктовать';
+      input.readOnly = false;
+      replace.hidden = !hasText;
+      undo.hidden = previous === null;
     }
-    btn.onclick = () => {
+    input.addEventListener('input', () => {
+      previous = null;
+      idle();
+    });
+    undo.onclick = () => {
+      if (previous === null) return;
+      input.value = previous;
+      previous = null;
+      idle();
+    };
+    function start(overwrite) {
+      if (dict) {
+        const other = dict.button !== btn;
+        dict.stop();
+        if (other) micNotice('Проверь текст и нажми на нужный микрофон ещё раз');
+        return;
+      }
+      if (lastMicNotice && lastMicNotice === noticeTimer) {
+        clearTimeout(lastMicNotice);
+        $('#notice').hidden = true;
+      }
+      const original = input.value;
+      const base = overwrite ? '' : original.trimEnd();
+      if (base.length + 1 >= input.maxLength)
+        return micNotice('Поле заполнено. Сократи ответ или запиши заново.');
       if (!SR) {
         input.focus();
-        toast(fallback);
+        input.setSelectionRange(overwrite ? 0 : original.length, original.length);
+        micNotice(fallback);
         return;
       }
-      if (dict) {
-        if (activeMic !== btn) {
-          activeMic.click();
-          toast('Проверь текст и нажми на второй микрофон ещё раз');
-          return;
+      let rec,
+        timer,
+        stopping = false,
+        received = false,
+        clipped = false;
+      const session = { button: btn, stop, cancel: () => finish(true) };
+      dict = session;
+      function state(text, listening = false) {
+        label.textContent = text;
+        btn.setAttribute('aria-pressed', String(listening));
+        input.readOnly = true;
+        replace.hidden = undo.hidden = true;
+      }
+      function finish(abort = false, failed = false) {
+        if (dict !== session) return;
+        clearTimeout(timer);
+        // Detach first. A late event from the previous take cannot edit a new one.
+        dict = null;
+        if (abort) {
+          try {
+            rec?.abort();
+          } catch {}
         }
-        if (stopping) return;
+        if (!received || (failed && overwrite)) input.value = original;
+        else {
+          previous = overwrite ? original : null;
+          if (clipped)
+            micNotice('Достигнут лимит в ' + input.maxLength + ' знаков. Проверь конец ответа.');
+        }
+        idle();
+      }
+      function draining() {
+        if (dict !== session || stopping) return;
         stopping = true;
         state('Завершаю…');
-        try {
-          dict.stop();
-        } catch {
-          stopMic();
-          reset();
-        }
-        return;
+        btn.disabled = true;
+        clearTimeout(timer);
+        // Some mobile recognizers deliver audioend without end. Allow the last
+        // transcript to arrive, then release the controls even if end never fires.
+        timer = setTimeout(() => finish(true), 1500);
       }
-      const prefix = input.value.trim();
+      function stop() {
+        if (dict !== session || stopping) return;
+        draining();
+        try {
+          rec.stop();
+        } catch {
+          finish(true);
+        }
+      }
+      function listening() {
+        if (dict !== session || stopping) return;
+        clearTimeout(timer);
+        state('Остановить диктовку', true);
+      }
       try {
-        activeMic = btn;
-        const rec = (dict = new SR());
+        rec = new SR();
         rec.lang = 'ru-RU';
         rec.continuous = true;
         rec.interimResults = true;
         state('Включаю микрофон…');
-
-        rec.onstart = rec.onaudiostart = () => {
-          if (dict === rec && !stopping) state('Остановить диктовку', true);
-        };
-        rec.onaudioend = () => {
-          if (dict !== rec) return;
-          stopping = true;
-          state('Завершаю…');
-        };
+        timer = setTimeout(() => {
+          if (dict !== session) return;
+          finish(true, true);
+          micNotice('Не удалось включить микрофон. Попробуй ещё раз.');
+        }, 15000);
+        rec.onstart = rec.onaudiostart = listening;
+        rec.onaudioend = draining;
         rec.onresult = (e) => {
-          if (dict !== rec) return;
-          const spoken = Array.from(e.results, (r) => r[0].transcript).join(' ');
-          input.value = (prefix + ' ' + spoken).trim().slice(0, 3000);
+          if (dict !== session) return;
+          const spoken = Array.from(e.results, (r) => r[0].transcript.trim())
+            .filter(Boolean)
+            .join(' ');
+          if (!spoken) return;
+          listening();
+          received = true;
+          const text = base ? base + ' ' + spoken : spoken;
+          clipped = text.length > input.maxLength;
+          input.value = text.slice(0, input.maxLength);
+          input.scrollTop = input.scrollHeight;
         };
-        rec.onend = () => {
-          if (dict === rec) reset();
-        };
+        rec.onend = () => finish();
         rec.onerror = (e) => {
-          if (dict !== rec) return;
-          reset();
-          toast(
+          if (dict !== session) return;
+          finish(true, true);
+          micNotice(
             e.error === 'not-allowed'
               ? 'Нет доступа к микрофону. Разреши доступ или введи ответ вручную.'
-              : fallback,
+              : e.error === 'no-speech'
+                ? 'Не расслышала. Нажми на микрофон ещё раз.'
+                : fallback,
           );
         };
         rec.start();
       } catch {
-        reset();
-        toast(fallback);
+        finish(true, true);
+        micNotice(fallback);
       }
-    };
+    }
+    btn.onclick = () => start(false);
+    replace.onclick = () => start(true);
+    idle();
   }
   const journal = $('#journal');
   const questions = [
@@ -1254,7 +1328,7 @@
       '<p>Если тебе пока нечего добавить или не хочется делиться, можно закончить игру без комментариев.</p><button type="button" class="omit" id="omitFinal">Завершить без комментариев</button>';
     on('omitFinal', () => {
       if (dict) {
-        activeMic.click();
+        dict.stop();
         return toast('Проверь текст перед завершением');
       }
       if (
@@ -1268,7 +1342,7 @@
     });
     on('submitFinal', () => {
       if (dict) {
-        activeMic.click();
+        dict.stop();
         return toast('Проверь текст и подтверди ещё раз');
       }
       const [noticed, step] = questions.map((_, i) => $('#final' + i).value.trim());
@@ -1329,7 +1403,7 @@
       clearInterval(clock);
       $('#finishActions').replaceChildren();
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=13#' + code;
+        const url = location.origin + location.pathname + '?v=14#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -1427,7 +1501,7 @@
         mic();
         on('done', () => {
           if (dict) {
-            $('#mic').click();
+            dict.stop();
             toast('Проверь текст и подтверди ещё раз');
             return;
           }
