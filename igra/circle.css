@@ -1090,3 +1090,18 @@ footer:has(#leave[hidden]):has(#meta:empty) {
     font-size: 15px;
   }
 }
+
+/* Keep the central observation visible at the top of each reading. */
+.reading h3:first-of-type {
+  color: #ffd89f;
+}
+.reading h3:first-of-type + p {
+  background: #2a211c;
+  border-left: 3px solid #ea916f;
+  border-radius: 0 12px 12px 0;
+  padding: 12px;
+  font-weight: 500;
+}
+.reading :is(p,h2,h3) {
+  overflow-wrap: anywhere;
+}

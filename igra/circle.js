@@ -80,7 +80,7 @@
       !confirm('Связь прервётся. Чтобы продолжить, открой сохранённую встречу на этом телефоне. Выйти?')
     )
       return;
-    location.replace(location.pathname + '?v=16');
+    location.replace(location.pathname + '?v=17');
   }
   on('leave', leave);
   $('#home').onclick = (e) => {
@@ -1404,7 +1404,7 @@
       clearInterval(clock);
       $('#finishActions').replaceChildren();
       if (v.phase === 'lobby') {
-        const url = location.origin + location.pathname + '?v=16#' + code;
+        const url = location.origin + location.pathname + '?v=17#' + code;
         let invite = '';
         if (host && backup) {
           const qr = qrcode(0, 'M');
@@ -1625,13 +1625,12 @@
     else if (room.reviewStarted) lines.push('Финальные ответы не получены.');
     return lines.join('\n');
   }
-  function reviewPanel(player, i) {
+  function reviewPanel(player, i, guide) {
     if (!window.circleReview) {
       const error = document.createElement('p');
       error.textContent = 'Разбор не загрузился. Открой сохранённую встречу ещё раз. Ответы сохранены.';
       return [error];
     }
-    const guide = window.circleReview(player, DECKS);
     const panel = document.createElement('section');
     panel.className = 'reading';
     panel.id = 'reading' + i;
@@ -1689,7 +1688,12 @@
   }
   function reports() {
     room.players.forEach((p, i) => {
-      const text = reportText(p);
+      const guide = window.circleReview?.(p, DECKS);
+      const answers = reportText(p);
+      const sections = guide?.internal.map(([title, body]) => title + '\n' + body) || [];
+      const text = sections.length
+        ? ['Разбор для Юлии · ' + p.name, ...sections, 'Ответы участника', answers].join('\n\n')
+        : answers;
       const el = document.createElement('details');
       el.className = 'note';
       el.innerHTML =
@@ -1698,14 +1702,14 @@
         ' · ответов ' +
         p.answers.filter((a) => a.answer !== 'Пропущено').length +
         '</summary><p>' +
-        esc(text) +
+        esc(answers) +
         '</p>' +
-        button('share' + i, 'Передать в Telegram') +
-        button('save' + i, 'Сохранить файл', 'alt') +
-        button('copy' + i, 'Скопировать', 'alt');
+        button('share' + i, 'Передать отчёт с разбором в Telegram') +
+        button('save' + i, 'Сохранить отчёт с разбором', 'alt') +
+        button('copy' + i, 'Скопировать полный отчёт', 'alt');
       const unit = document.createElement('article');
       unit.className = 'report-unit';
-      unit.append(el, ...reviewPanel(p, i));
+      unit.append(el, ...reviewPanel(p, i, guide));
       stage.append(unit);
       const file = new File(
         [text],

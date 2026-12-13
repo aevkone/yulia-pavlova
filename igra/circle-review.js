@@ -10,7 +10,7 @@
   const patterns = [
     [
       /молч|промол|сказать нет|отказат|угожд|уступа|терплю|не говорю|не могу сказать|соглаша/iu,
-      'когда трудно сказать о своём',
+      'как сказать о своём',
       'В какой момент ты уже знаешь, что хочешь сказать, но ещё решаешь, стоит ли?',
       'Что тебе тогда хочется сохранить? Близость, спокойствие или что-то другое?',
       'сформулируй одну фразу, которую тебе хотелось бы сказать вслух',
@@ -31,14 +31,14 @@
     ],
     [
       /устал|устаю|отдых|сил нет|нет сил|виноват|вины|выгор|истощ|не высыпа/iu,
-      'отдых и чувство долга',
+      'отдых и восстановление сил',
       'Как ты замечаешь, что тебе уже пора остановиться?',
       'Что, по твоему ощущению, ещё нужно успеть, прежде чем можно будет отдохнуть?',
       'отметь момент, когда захочется передохнуть, и первую мысль, которая за этим придёт',
     ],
     [
       /деньг|денег|зарплат|зараб|долг(?:и|ов|ам|ах|и|а)?(?:\s|$|[.,])|кредит|цену|оплат|финанс/iu,
-      'решения о деньгах',
+      'деньги',
       'Вспомни последний разговор о деньгах. Чего ты хотела в начале разговора и чем он закончился?',
       'Что было важнее всего в тот момент, когда ты принимала решение?',
       'вспомни одно решение о деньгах и запиши, какие варианты ты тогда видела',
@@ -79,8 +79,6 @@
       'если тебе комфортно, отметь, в какой момент меняются твои ощущения',
     ],
   ];
-  const wants =
-    /(?:^|[^а-яё])(?:хочу|хочется|мечтаю|намерена|планирую|желаю|я бы хотел|мне важно|я выбир)/iu;
   const worries =
     /боюсь|страш|тревож|беспоко|пережива|стыд|волну|расстраив|тяжело|огорч|обидн|больно|страх|сомнева/iu;
   const signals =
@@ -88,7 +86,7 @@
   const caution =
     /суицид|покончить с собой|не хочу жить|не хочется жить|хочу умереть|самоповреж|насили|избива|бь[её]т меня|меня бь[её]т|угрожает|страшно жить/iu;
   const invitation =
-    'Если у тебя остались вопросы или хочется подробнее поговорить о том, что сегодня откликнулось, напиши мне в Telegram. Договоримся о личном созвоне.';
+    'Если хочется продолжить этот разговор наедине, напиши мне в Telegram. Договоримся о личном созвоне 🤍';
   const themes = {
     otn: 'Чего тебе хочется от близкого человека в такой момент?',
     den: 'Что важно именно для тебя, когда ты принимаешь решение о деньгах?',
@@ -97,14 +95,120 @@
     telo: 'Какие ощущения ты заметила, когда отвечала на карточку?',
     uver: 'В какой ситуации тебе уже удавалось поступить по-своему?',
   };
-  function findTheme(rows) {
-    return patterns
-      .map(([re, title, question, motive, action]) => {
-        const hits = rows.filter((r) => re.test(r.text));
-        return { hits, title, question, motive, action };
-      })
-      .filter((x) => x.hits.length)
-      .sort((a, b) => b.hits.length - a.hits.length)[0];
+  // One line per reading. Only the player's own words count, never card prompts.
+  // Each pair describes a possible conflict, not a diagnosis.
+  const lines = [
+    {
+      base: 0, topic: 'как говорить о своих желаниях',
+      wish: /(?:хочу|хочется|важно|мечтаю).{0,55}(?:говорить|сказать|отказ|отстаив|постоять за себя|границ|сво[её] мнение|выразить)|хочу по-своему/iu,
+      block: /промолч|молчу|замолка|уступаю|не могу отказать|боюсь сказать|соглашаюсь|не говорю/iu,
+      conflict: 'тебе хочется сказать о своём, а в самом разговоре бывает трудно это сделать',
+      help: 'Вспомним разговор, в котором тебе хотелось ответить по-другому. Я помогу заметить момент, когда ты меняешь своё решение, и мы попробуем вслух несколько ответов. Выберем тот, который звучит по-твоему.',
+    },
+    {
+      base: 5, topic: 'как попросить о поддержке',
+      wish: /(?:хочу|хочется|нужна|нужен|важно|не хватает).{0,45}(?:помощ|поддерж|помог|опор)/iu,
+      block: /вс[её] (?:делаю )?сам[а]?([ .,!?]|$)|не прошу|сложно просить|не могу попросить|отказываюсь от помощи|боюсь попросить/iu,
+      conflict: 'хочется опереться на кого-то, а попросить об этом бывает непросто',
+      help: 'Выберем одно дело, которое ты сейчас берёшь на себя. Я помогу понять, какую его часть хочется разделить с другим человеком. Вместе подберём слова, чтобы об этом попросить.',
+    },
+    {
+      base: 3, topic: 'что позволяет тебе отдохнуть',
+      wish: /(?:хочу|хочется|мечтаю|нужно|пора|важно).{0,40}(?:отдох|отдых|выспаться|время для себя|передох)/iu,
+      block: /не разрешаю себе|не могу остановиться|продолжаю работать|работаю до|стыдно отдыхать|пока вс[её] не сделаю|чувствую вину|мучает совесть/iu,
+      conflict: 'отдых тебе нужен, а остановиться всё равно бывает трудно',
+      help: 'Я предложу вспомнить вечер, когда ты решала, отложить ли дела. Разберём, что действительно было срочным и чего ты ждала от себя. Выберем одно дело, которое можно оставить до завтра, и посмотрим, что ты при этом чувствуешь.',
+    },
+    {
+      base: 4, topic: 'как говорить о деньгах и цене своей работы',
+      wish: /(?:хочу|хочется|мечтаю|важно).{0,55}(?:доход|зарплат|зараб|денег|цен[ыу]|стоимость|оплат)/iu,
+      block: /(?:страшно|боюсь|стесняюсь|сложно|не решаюсь).{0,40}(?:сумм|цен|стоимост|деньг|оплат|повышени)|снижаю цену|работаю бесплатно|даю скидку/iu,
+      conflict: 'ты хочешь больше зарабатывать, а в разговоре о цене тебе бывает трудно назвать свои условия',
+      help: 'Давай возьмём один разговор об оплате. Я помогу сопоставить сумму, которую ты хотела назвать, с той, о которой вы договорились. Посмотрим, что повлияло на решение, и попробуем проговорить свои условия вслух.',
+    },
+    {
+      base: 7, topic: 'что происходит между решением и первым шагом',
+      wish: /(?:хочу|хочется|мечтаю|планирую|важно).{0,50}(?:начать|открыть|сменить|запустить|бизнес|проект|дело|решиться|попробовать|поменять|реализовать)/iu,
+      block: /откладываю|не решаюсь|никак не начну|жду подходящ|жду идеальн|боюсь начинать|стою на месте/iu,
+      conflict: 'у тебя есть желание начать, а первый шаг пока откладывается',
+      help: 'Разберём, до какого момента ты уже доходишь и где останавливаешься. Я помогу отделить то, что нужно подготовить, от того, что можно проверить на практике. Выберем небольшую пробу и договоримся, как ты поймёшь, что она тебе дала.',
+    },
+    {
+      base: 5, topic: 'как сохранить близость в трудном разговоре',
+      wish: /(?:хочу|хочется|мечтаю|важно|не хватает).{0,50}(?:сблиз|близост|отношен|понимани|тепл[ао]|примир|наладить|доверия)/iu,
+      block: /закрываюсь|отдаляюсь|избегаю разговор|замолкаю|молчу|отталкиваю|перестаю общаться|ухожу от разговора/iu,
+      conflict: 'хочется быть ближе, а во время разговора между вами может появляться дистанция',
+      help: 'Вспомним, с каких слов начался один непростой разговор. Я помогу понять, что ты хотела донести и как это могло прозвучать для другого человека. Вместе найдём способ начать этот разговор заново.',
+    },
+    {
+      base: 1, topic: 'как принимать свои решения рядом с другими',
+      wish: /(?:хочу|хочется|важно).{0,45}(?:быть собой|по-своему|сам[ао]? решать|свобод|выбирать|независим)/iu,
+      block: /боюсь.{0,32}(?:осуд|подумают|разочар|обидеть)|жду одобрения|оглядываюсь на|стараюсь угодить/iu,
+      conflict: 'ты хочешь решать самостоятельно и в то же время переживаешь о реакции других',
+      help: 'Возьмём одно решение, с которым ты сейчас медлишь. Я помогу услышать, чего хочется тебе и чьего одобрения ты ждёшь. Обсудим, как учесть мнение близких и оставить выбор за собой.',
+    },
+  ];
+  const helpByTopic = [
+    lines[0].help, lines[6].help,
+    'Выберем одно дело, за которое ты отвечаешь. Я помогу уточнить, чего от тебя действительно ждут и что ты требуешь от себя сверх этого. Решим, где можно остановиться.',
+    lines[2].help,
+    'Я бы начала с одного недавнего деньги. Вместе восстановим, какие у тебя были варианты, что для тебя было важно и в какой момент ты сделала выбор. Поищем ещё один вариант на будущее.',
+    'Вспомним случай, когда тебе особенно хотелось тепла. Я помогу перевести это желание в конкретную просьбу, которую близкий человек сможет понять.',
+    'Предлагаю взять один разговор в семье. Вспомним, что прозвучало с обеих сторон. Я помогу подобрать слова для того, что тебе тогда хотелось объяснить близким.',
+    lines[4].help,
+    'Я предложу взять одну рабочую ситуацию. Разберём, что тебя в ней увлекает и что хочется изменить. Вместе выберем один способ проверить твою идею на практике.',
+    'Если тебе комфортно, вернёмся к одному моменту игры. Я помогу заметить, как менялись ощущения в теле, что происходило в этот момент и что тебе хотелось сделать.',
+  ];
+  function unique(rows) {
+    const seen = new Set();
+    return rows.filter((row) => {
+      const phrase = row.text.toLowerCase().replace(/[\s.,!?]+/gu, ' ').trim();
+      if (seen.has(phrase)) return false;
+      seen.add(phrase);
+      return true;
+    });
+  }
+  function extract(row, re) {
+    const s = row.text.trim().replace(/\s+/g, ' ');
+    const at = s.search(re);
+    if (at < 0 || s.length <= 150) return quote(s);
+    const start = Math.max(0, at - 55);
+    return quote(start ? '…' + s.slice(start).replace(/^\S*\s/u, '') : s);
+  }
+  function analyze(input, preferred) {
+    const rows = unique(input);
+    const candidates = patterns.map(([re, title, question, motive, action], index) => {
+      const hits = rows.filter((r) => re.test(r.text));
+      return { hits, re, title, question, motive, action, help: helpByTopic[index] };
+    });
+    for (const line of lines) {
+      const wish = rows.find((r) => r.source !== 'Первый шаг' && line.wish.test(r.text) &&
+        !/не\s+(?:хочу|хочется|планирую|мечтаю)/iu.test(r.text));
+      const block = rows.find((r) => r.source !== 'Первый шаг' && line.block.test(r.text) &&
+        !/(?:не|перестала?|больше не|раньше|уже не)\s+(?:молчу|молчала?|боюсь|уступаю|соглашаюсь|откладываю|закрываюсь|жду|стесняюсь|отдаляюсь|даю|работаю|снижаю)/iu.test(r.text));
+      if (!wish || !block) continue;
+      const re = new RegExp(line.wish.source + '|' + line.block.source, 'iu');
+      const hits = rows.filter((r) => re.test(r.text));
+      const base = candidates[line.base];
+      candidates.push({ ...base, ...line, title: line.topic, re, hits, pair: [wish, block] });
+    }
+    // Prefer evidence across turns, then a link to the request and a specific tension.
+    function score(c) {
+      const turns = new Set(c.hits.filter((r) => r.question !== undefined).map(r => r.round));
+      return Math.min(4, turns.size) * 3 + Math.min(4, c.hits.length) +
+        (c.hits.some((r) => r.source === 'Запрос') ? 3 : 0) + (c.pair ? 7 : 0) + (preferred && c.title === preferred.title ? 30 : 0);
+    }
+    const best = candidates.filter((c) => c.hits.length).sort((a,b) => score(b) - score(a))[0];
+    if (best?.pair || best?.hits.length > 1) return best;
+    const direct = rows.find((r) =>
+      /(?:^|\s)(?:хочу|хочется|мечтаю|мне важно)[^.!?]{2,160}[, ]+но\s+(?:я )?(?:боюсь|не решаюсь|мне страшно|не могу|сомневаюсь|продолжаю|откладываю)/iu.test(r.text));
+    if (!direct) return best;
+    const re = /[, ]+но\s/iu;
+    return {
+      ...(best?.hits.includes(direct) ? best : {}), re, hits: [direct], pair: [direct, direct],
+      conflict: 'в этих словах рядом звучат твоё желание и то, что мешает его исполнить — ' + extract(direct, re),
+      help: (best?.hits.includes(direct) && best.help) || 'Я предложу вернуться к тому, что ты говоришь после слова «но». Вместе разберём, что произошло в последний раз, когда ты хотела так поступить. Найдём первый шаг, который тебе по силам.',
+    };
   }
   function repeated(rows) {
     const ignore =
@@ -138,144 +242,112 @@
       { source: 'Наблюдение', text: player.final?.noticed },
       { source: 'Первый шаг', text: player.final?.step },
     ].filter((r) => r.text?.trim());
-    const internal = [],
-      speech = [];
+    const internal = [], speech = [];
     const evidence = (r) => r.source + ' — ' + quote(r.text);
-    const flag = rows.some((r) => caution.test(r.text));
-    const key = findTheme(rows);
-    const noteRows = cards.filter((c) => c.note);
-    const concern = rows.find((r) => signals.test(r.text) || worries.test(r.text));
-    const intention = rows.find((r) => wants.test(r.text));
-    const detail = noteRows.find((r) => signals.test(r.note) || worries.test(r.note)) || noteRows[0];
+    if (rows.some((r) => caution.test(r.text))) {
+      internal.push(['Только для Юли', 'Сначала спроси наедине, как человек сейчас и какая поддержка нужна. Не зачитывай личные ответы группе.']);
+      return { internal, speech, invite: false };
+    }
+
+    const useful = (r) => r.text.trim().length >= 3 &&
+      !/^(?:не знаю|нет|да|ничего|никак|без ответа|пропущено)[.! ]*$/iu.test(r.text.trim());
+    const all = rows.filter(useful);
+    const meaningful = cards.filter(useful);
+    const key = analyze(all);
+    if (!all.length)
+      internal.push(['Главная линия разбора', 'Для вывода пока мало слов. Какой момент игры хочется обсудить?']);
+    const summary = (theme) => theme.pair
+      ? 'Мне кажется, ' + theme.conflict + '. Тебе это знакомо?'
+      : 'Я бы вернулась к твоим словам ' + extract(theme.hits[0], theme.re) +
+        '. Мне кажется, здесь важно понять, что для тебя значит «' + theme.title + '». ' + theme.question;
+    const support = (theme) => {
+      const [a,b] = theme.pair;
+      if (a === b) return extract(a, theme.re);
+      return 'Тебе хочется — ' + extract(a, theme.wish) +
+        '\nА получается — ' + extract(b, theme.block);
+    };
+    const repeatedText = (theme) => {
+      const [a,b] = theme.hits;
+      return 'Слышу одну тему — ' + theme.title + '.\n' +
+        extract(a, theme.re) + '\n' + extract(b, theme.re) +
+        '\nЧто общего для тебя в этих двух ситуациях?';
+    };
     if (player.query) internal.push(['Запрос', quote(player.query)]);
-    if (detail && !flag)
-      internal.push([
-        'Что добавилось после хода',
-        evidence(detail) +
-          '\nПозже в заметке — ' +
-          quote(detail.note) +
-          '\nЧто стало заметно, когда появилось время подумать?',
-      ]);
-    if (concern && !flag)
-      internal.push([
-        'Что задевает и чего хочется',
-        [
-          evidence(concern),
-          intention && intention !== concern ? evidence(intention) : '',
-          'Что произошло прямо перед этой реакцией? Чего хотелось в тот момент и как получилось поступить?',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      ]);
-    if (key?.hits.length > 1 && !flag)
-      internal.push([
-        'Что сопоставить',
-        key.hits.slice(0, 3).map(evidence).join('\n') + '\n' + key.question,
-      ]);
-    if (!flag && (player.final?.noticed || player.final?.step))
-      internal.push([
-        'Наблюдение и намерение',
-        rows
-          .filter((r) => r.source === 'Наблюдение' || r.source === 'Первый шаг')
-          .map(evidence)
-          .join('\n') +
-          '\n' +
-          (player.final.step
-            ? 'Что поможет сделать именно этот шаг и когда будет удобно начать?'
-            : 'Какой маленький шаг отсюда возможен?'),
-      ]);
-    if (flag) {
-      internal.unshift([
-        'Только для Юли',
-        'Есть слова, которые стоит уточнить наедине. Сначала спроси, как человек сейчас и какая поддержка нужна. Не зачитывай личные ответы группе.',
-      ]);
+    if (key) {
+      internal.unshift(['Главная линия разбора', summary(key)]);
+      if (key.hits.length === 1 && !key.pair)
+        internal.push(['Что повторяется', 'Пока есть один пример. Вспоминается ли похожая ситуация из другой части твоей жизни?']);
+      if (key.hits.length > 1)
+        internal.push(['Что повторяется', key.hits.slice(0, 3)
+          .map((r) => r.source + ' — ' + extract(r, key.re)).join('\n')]);
+      if (key.pair)
+        internal.push(['Возможное противоречие', support(key) +
+          '\nЧто тебе в этот момент особенно важно сохранить?']);
+      else
+        internal.push(['Есть ли противоречие?', 'Явного противоречия в этих словах я пока не вижу. Как тебе хотелось поступить и как получилось в тот раз?']);
+      internal.push(['Как я могу тебе помочь', key.help]);
+    } else if (all.length) {
+      const word = repeated(unique(all));
+      if (word) {
+        internal.unshift(['Главная линия разбора', 'Что для тебя значит «' + word[0] + '»?']);
+        internal.push(['Что повторяется', word[1].slice(0, 2).map(evidence).join('\n')]);
+      } else {
+        internal.unshift(['Главная линия разбора', 'Пока я бы уточнила, что в твоих словах ' +
+          quote(all[0].text) + ' для тебя самое важное.']);
+      }
+    }
+    if (!key && all.length) {
+      internal.push(['Есть ли противоречие?', 'Сопоставим, чего тебе хотелось и как получилось поступить. В чём для тебя разница?']);
+      internal.push(['Как я могу тебе помочь', 'Возьмём один случай, который ты вспомнила во время игры. Я помогу восстановить его по шагам и понять, где у тебя был выбор. Попробуем вместе другой ответ.']);
+    }
+    const detail = cards.find((c) => c.note && key?.re.test(c.note)) || cards.find((c) => c.note);
+    if (detail) internal.push(['Что добавилось после хода',
+      evidence(detail) + '\nВ заметке — ' + quote(detail.note) +
+      '\nЧто стало заметно, когда появилось время подумать?']);
+    const trigger = key?.hits.find((r) => signals.test(r.text) || worries.test(r.text));
+    if (trigger) internal.push(['Что тебя задевает', trigger.source + ' — ' +
+      extract(trigger, signals.test(trigger.text) ? signals : worries) +
+      '\nЧто произошло за минуту до этого? Какой реакции тебе тогда хотелось?']);
+    const finals = rows.filter((r) => ['Наблюдение','Первый шаг'].includes(r.source));
+    if (finals.length) internal.push(['Наблюдение и намерение', finals.map(evidence).join('\n') +
+      '\n' + (player.final.step ? 'Что поможет сделать именно этот шаг?' : 'С чего тебе хочется начать?')]);
+
+    if (!meaningful.length || (meaningful.length === 1 && meaningful[0].text.trim().split(/\s+/).length < 3)) {
+      speech.push(['Главное', player.name + ', спасибо за участие. Какой момент игры хочется обсудить и чем тебе комфортно поделиться сейчас?']);
       return { internal, speech, invite: false };
     }
-    const meaningful = cards.filter(
-      (c) => c.text.trim().length >= 3 && !/^(?:не знаю|нет|да|ничего|никак)[.! ]*$/iu.test(c.text),
-    );
-    if (
-      !meaningful.length ||
-      (meaningful.length === 1 && meaningful[0].text.trim().split(/\s+/).length < 3)
-    ) {
-      speech.push([
-        'Главное',
-        player.name +
-          ', спасибо за участие. Я бы хотела сначала услышать тебя. Какой момент игры хочется обсудить и чем ты готова поделиться сейчас?',
-      ]);
-      if (!meaningful.length)
-        internal.push([
-          'Мало данных',
-          'Для уверенного вывода пока мало слов. Лучше попросить пример, если человек готов.',
-        ]);
-      return { internal, speech, invite: false };
-    }
-    const focus = findTheme(meaningful);
+
+    // Re-evaluate only what was spoken aloud. Do not select or reveal a private
+    // conflict or quote. Prefer the same line if independently supported by public answers.
+    const focus = analyze(meaningful, key);
     const first = focus?.hits[0] || meaningful[0];
-    const word = repeated(meaningful);
-    const pair = focus?.hits.length > 1 ? focus.hits : word?.[1];
-    const want = meaningful.find((c) => wants.test(c.text));
-    const worry = meaningful.find((c) => worries.test(c.text));
-    const trigger = meaningful.find((c) => signals.test(c.text)) || worry;
-    const question =
-      focus?.question || themes[first.theme] || 'Как тебе хотелось бы поступить в следующий раз?';
-    speech.push([
-      'Главное',
-      player.name +
-        ', спасибо за откровенность. На карточке ' +
-        quote(first.question) +
-        ' я услышала твои слова ' +
-        quote(first.text) +
-        '. Что в этом ответе для тебя сейчас самое важное?',
-    ]);
-    if (pair) {
-      const [a, b] = pair;
-      speech.push([
-        'Что повторяется',
-        (focus?.hits.length > 1
-          ? 'Я бы посмотрела, как в разных ответах звучит одна тема — ' + focus.title + '.'
-          : 'В нескольких ответах я услышала слово ' + quote(word[0]) + '.') +
-          ' В одном ответе ты говоришь ' +
-          quote(a.text) +
-          ', в другом — ' +
-          quote(b.text) +
-          '. Это про одно и то же для тебя или про разные вещи?',
-      ]);
+    const word = repeated(unique(meaningful));
+    const question = themes[first.theme] || 'Что в этом для тебя сейчас самое важное?';
+    const common = word ? 'В твоих ответах несколько раз звучит слово ' + quote(word[0]) + '. ' : '';
+    speech.push(['Главная линия разбора', player.name + ', спасибо за откровенность. ' +
+      (focus ? summary(focus) : common + 'Я бы вернулась к твоим словам ' + quote(first.text) + '. ' + question)]);
+    if (focus?.hits.length > 1)
+      speech.push(['Что повторяется', repeatedText(focus)]);
+    else if (!focus && word)
+      speech.push(['Что повторяется', word[1].slice(0,2).map(evidence).join('\n') +
+        '\nЧто связывает эти два ответа для тебя?']);
+    if (focus?.pair) {
+      const [a,b] = focus.pair;
+      speech.push(['Возможное противоречие', (a === b && focus.title ? extract(a, focus.re) + '.\n' : '') +
+        'В какой момент становится трудно сделать то, чего хочется? Что тебе в этот момент важно сохранить?']);
+    } else {
+      const concern = (focus?.hits || meaningful).find((r) => signals.test(r.text) || worries.test(r.text));
+      speech.push(['Есть ли внутреннее противоречие?', 'Хочу уточнить, как это у тебя. ' +
+        (concern ? 'Ты говоришь ' + quote(concern.text) + '. ' : '') +
+        'Вспомни последний такой случай. Чего тебе тогда хотелось? Как ты поступила? Совпало ли одно с другим?']);
     }
-    if (trigger)
-      speech.push([
-        'Что тебя задевает',
-        (trigger === first
-          ? 'Давай задержимся на этом моменте.'
-          : 'Я обратила внимание на твои слова ' + quote(trigger.text) + '.') +
-          ' Вспомни последний такой случай. Что произошло перед этим? Какие слова или действия запомнились тебе больше всего?',
-      ]);
-    if (want || (worry && worry !== trigger))
-      speech.push([
-        'Чего хочется и что беспокоит',
-        [
-          want ? 'Ты говоришь ' + quote(want.text) + '.' : '',
-          worry && worry !== want ? 'А ещё я услышала ' + quote(worry.text) + '.' : '',
-          want && worry && want !== worry
-            ? 'Как одно связано с другим для тебя?'
-            : 'Какой исход этой ситуации тебя бы устроил?',
-        ]
-          .filter(Boolean)
-          .join(' '),
-      ]);
-    if (focus && (pair || trigger || meaningful.length > 1))
-      speech.push(['Что может тебя удерживать', 'Я бы не спешила с выводами. ' + focus.motive]);
-    speech.push([
-      'Что я бы разобрала с тобой лично',
-      question +
-        ' Я бы взяла один недавний случай и вместе с тобой посмотрела, как ты обычно поступаешь и где тебе хотелось бы выбрать по-другому.',
-    ]);
-    speech.push([
-      'Маленькое задание от меня',
-      'В ближайшие три дня ' +
-        (focus?.action || 'заметь одну похожую ситуацию и запиши, как тебе хотелось бы поступить') +
-        '. Потом посмотри, как это связано с тем, с чем ты пришла в игру.',
-    ]);
+    if (focus && !focus.pair && (focus.hits.length > 1 || worries.test(first.text)))
+      speech.push(['Что может тебя удерживать', focus.motive]);
+    speech.push(['Маленькое задание от меня', 'В ближайшие три дня ' +
+      (focus?.action || 'заметь одну похожую ситуацию и запиши, как тебе хотелось бы поступить') + '.']);
+    speech.push(['Как я могу тебе помочь', focus?.help ||
+      'На личной встрече я предложу вернуться к твоим словам ' + quote(first.text) +
+      '. Вместе разберём один такой случай по шагам и найдём момент, в котором ты можешь попробовать поступить иначе.']);
     return { internal, speech, invite: true, invitation };
   };
 })();
